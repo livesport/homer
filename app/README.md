@@ -291,8 +291,8 @@ Output:
 | GET | `/mcp` | Always `405 Method Not Allowed` — the endpoint is POST-only. | Any authenticated caller (open under `unsecured`) |
 | DELETE | `/mcp` | Always `405 Method Not Allowed` — the endpoint is POST-only. | Any authenticated caller (open under `unsecured`) |
 | POST | `/mcp/questions` | MCP question tools (`ask_user`, `check_answer`, `ask_user_and_wait`, `ask_and_dispatch`, `ask_and_dispatch_group`) and `check_messages` for the running command's Claude process. Only mounted when `server.mcp.enabled`. See [MCP question tools](#mcp-question-tools). | Callback token (`HMR_CALLBACK_TOKEN`) |
-| GET | `/mcp/questions` | Always `405 Method Not Allowed` — the endpoint is POST-only. | Callback token (`HMR_CALLBACK_TOKEN`) |
-| DELETE | `/mcp/questions` | Always `405 Method Not Allowed` — the endpoint is POST-only. | Callback token (`HMR_CALLBACK_TOKEN`) |
+| GET | `/mcp/questions` | Always `405 Method Not Allowed` — the endpoint is POST-only. | None — always `405`, the endpoint is POST-only |
+| DELETE | `/mcp/questions` | Always `405 Method Not Allowed` — the endpoint is POST-only. | None — always `405`, the endpoint is POST-only |
 
 ### `GET /api/v1/status/all`
 
@@ -319,31 +319,31 @@ Filtered to the runs the caller can see (`admin` ∪ owner ∪ `read` grant on t
 ```bash
 # Get all processes (default: desc order, limit 100)
 curl "http://localhost:8080/api/v1/status/all" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Filter by status types
 curl "http://localhost:8080/api/v1/status/all?types=WORKING,FINISHED" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Order ascending
 curl "http://localhost:8080/api/v1/status/all?order=asc" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Pagination
 curl "http://localhost:8080/api/v1/status/all?limit=50&offset=0" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Combine all parameters
 curl "http://localhost:8080/api/v1/status/all?types=WORKING&order=asc&limit=20&offset=10" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Case-insensitive status types
 curl "http://localhost:8080/api/v1/status/all?types=working,finished" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 
 # Filter by agent name (exact match)
 curl "http://localhost:8080/api/v1/status/all?agentName=deploy-service" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 ```
 
 **Success Response (200 OK)**:
@@ -457,7 +457,7 @@ Emits process lifecycle, question and run-message events, filtered to the runs t
 
 ```bash
 curl -N "http://localhost:8080/api/v1/stream/processes" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 ```
 
 #### `GET /api/v1/stream/agents`
@@ -540,7 +540,7 @@ Tails a command's stdout or stderr file. New bytes are emitted as they are writt
 
 ```bash
 curl -N "http://localhost:8080/api/v1/stream/processes/12345/logs?cmd=0&stream=out" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 ```
 
 The tailer polls file length every 500 ms — sufficient latency for UI updates without relying on unreliable cross-platform filesystem watch APIs.
@@ -863,7 +863,7 @@ An artifact over [`server.maxArtifactBytes`](SERVER.md#server-fields) returns `4
 
 ```bash
 curl "http://localhost:8080/api/v1/artifacts?processId=12345&path=cmd_0.out" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 ```
 
 ### `GET /api/v1/processes/{id}/langgraph`
@@ -914,7 +914,7 @@ The request body is ignored; parameters come from the source process. The return
 
 ```bash
 curl -X POST "http://localhost:8080/api/v1/processes/12345/retry" \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token-here"
 ```
 
 ```json
