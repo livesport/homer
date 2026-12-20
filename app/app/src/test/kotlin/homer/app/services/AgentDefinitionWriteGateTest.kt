@@ -12,6 +12,7 @@ import homer.app.infra.InputSchemaValidator
 import homer.app.infra.ParamValidator
 import homer.app.infra.SysEnvResolver
 import homer.app.services.AgentFilesService.FileOpResult
+import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
 import java.time.Duration
@@ -323,5 +324,21 @@ class AgentDefinitionWriteGateTest {
         val error = assertIs<FileOpResult.SchemaInvalid>(denial).errors.single()
         assertTrue("'LISTED'" in error && "cron.enabled" in error, error)
         assertFalse("maybe" in error, "the refusal must name the variable, not echo its value")
+    }
+
+    @Test
+    fun `a write through the gate logs no ERROR line, refused or accepted`() {
+        val bad = AgentFixtures.validAgentYaml() + "\nrunner: ghost\n"
+
+        val refused = gate.denial("agent.yaml", "agent.yaml", "agent", bad) { true }
+
+        assertIs<FileOpResult.SchemaInvalid>(refused)
+        assertNull(gate.denial("agent.yaml", "agent.yaml", "agent", AgentFixtures.validAgentYaml()) { true })
+
+        verify(exactly = 0) { logger.error(any<String>()) }
+        verify(exactly = 0) { logger.error(any<String>(), any<Any>()) }
+        verify(exactly = 0) { logger.error(any<String>(), any<Any>(), any<Any>()) }
+        verify(exactly = 0) { logger.error(any<String>(), any<Throwable>()) }
+        verify(exactly = 0) { logger.error(any<String>(), *anyVararg<Any>()) }
     }
 }

@@ -140,6 +140,14 @@ internal class AgentDefinitionValidator(
     ): Boolean {
         val runnerFilter = agent.runnerFilter
         if (runnerFilter is RunnerFilter.Alias && runnerFilter.alias !in runnerAliases) {
+            // The refusal a caller sees names no configured runner (CWE-200); the operator's log line does.
+            logger.warn(
+                "Agent '{}' in {} references unknown runner '{}' (known: {})",
+                agent.name,
+                rel,
+                runnerFilter.alias,
+                runnerAliases.sorted(),
+            )
             errors.add("Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}'")
             return false
         }
@@ -190,6 +198,14 @@ internal class AgentDefinitionValidator(
                 return false
             }
             runnerCmds.firstOrNull { it.runner !in runnerAliases }?.let { bad ->
+                // The refusal a caller sees names no configured runner (CWE-200); the operator's log line does.
+                logger.warn(
+                    "Agent '{}' in {} references unknown runner '{}' in a runnerCmd (known: {})",
+                    agent.name,
+                    rel,
+                    bad.runner,
+                    runnerAliases.sorted(),
+                )
                 errors.add("Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' in a runnerCmd")
                 return false
             }

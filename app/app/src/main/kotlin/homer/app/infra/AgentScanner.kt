@@ -91,7 +91,7 @@ internal class AgentScanner(
         try {
             val agent = readAgent(agentPath, rel, scan.errors) ?: return
             // The shared check only reports; the scan logs what it reported, so a write through the
-            // gate, which runs the same check, logs nothing (ADR-0004).
+            // gate, which runs the same check, logs no refusals — its warn-only notes still log (ADR-0004).
             val reported = scan.errors.size
             val checked = definitionCheck.check(agent, rel, scan.errors)
             logReported(scan.errors, reported)

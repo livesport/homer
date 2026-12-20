@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-04-30
 deciders: Lukáš Vlk
-amended: 2026-11-20
+amended: 2026-11-20, 2026-12-20
 ---
 # ADR-0004: Agent file editing API
 
