@@ -12,6 +12,7 @@ import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.isDirectory
 import kotlin.io.path.relativeTo
 import kotlin.io.path.walk
@@ -27,7 +28,7 @@ open class AgentFilesService(
     private val fileOperations: FileOperations = LocalFileOperations(),
 ) {
     private val paths = AgentFilePathResolver(agentsService)
-    private val definitionGate = AgentDefinitionWriteGate(logger, agentsService.sysEnvAllowlist)
+    private val definitionGate = AgentDefinitionWriteGate(logger, agentsService.definitionCheck)
 
     sealed class FileOpResult<out T> {
         data class Ok<T>(
@@ -170,7 +171,14 @@ open class AgentFilesService(
 
         // Definition checks key on where the write lands, so an alias like `notes.txt -> agent.yaml`
         // is the definition (CWE-59, ADR-0068).
-        definitionGate.denial(resolved.landingRel, relPath, content, authorizeCreateAgent)?.let { return it }
+        definitionGate
+            .denial(
+                resolved.landingRel,
+                relPath,
+                definitionRel(agentName, relPath),
+                content,
+                authorizeCreateAgent,
+            )?.let { return it }
 
         // Writes through the gated landing, never a dangling-link `target`; a permission change since the
         // probe is a fixed 403 with no OS message or path, and no reload (ADR-0004, ADR-0047 rule 7).
@@ -179,6 +187,21 @@ open class AgentFilesService(
         }
         agentsService.reload()
         return FileOpResult.Ok(Unit)
+    }
+
+    /** The catalog identity a definition at [relPath] loads under: the agent's source dir plus the request's parent. */
+    private fun definitionRel(
+        agentName: String,
+        relPath: String,
+    ): String {
+        val sourceDir = agentsService.sourceDirOf(agentName) ?: agentName
+        val parent =
+            Path
+                .of(relPath)
+                .normalize()
+                .parent
+                ?.invariantSeparatorsPathString
+        return if (parent.isNullOrEmpty()) sourceDir else "$sourceDir/$parent"
     }
 
     /** Writes [bytes] at [landing], creating its parents; false when that is denied. See [write]. */

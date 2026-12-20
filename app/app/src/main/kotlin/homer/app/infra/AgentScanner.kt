@@ -26,8 +26,7 @@ internal class AgentScanner(
     config: AgentScanConfig,
     private val logger: Logger,
     private val sysEnvResolver: SysEnvResolver,
-    private val sysEnvAllowlist: AgentSysEnvAllowlist,
-    private val validator: AgentDefinitionValidator,
+    private val definitionCheck: AgentDefinitionCheck,
     private val inputChecks: AgentInputChecks,
 ) {
     private val agentsSearchPath = config.agentsSearchPath
@@ -97,7 +96,7 @@ internal class AgentScanner(
             val agent = readAgent(agentPath, rel, scan.errors) ?: return
             // Before any `@SYSENV:` resolution: a refused name is never read, and the refusal
             // does not reveal whether it is set (ADR-0037).
-            val (validatedName, cronDisabled) = checkAgent(agent, rel, scan.errors) ?: return
+            val (validatedName, cronDisabled) = definitionCheck.check(agent, rel, scan.errors) ?: return
 
             // HMR_AGENT_DIR is injected last so no author-set value can override it.
             val sysEnvBackedEnvNames = sysEnvResolver.secretNamesFor(agent.env)
@@ -124,24 +123,6 @@ internal class AgentScanner(
             logger.error("Error loading agent from {}: {}", rel, e.message, e)
             scan.errors.add("Error loading agent from $rel: ${e.message}")
         }
-    }
-
-    /**
-     * The name, definition and `@SYSENV:` checks, in order: [agent]'s validated name and whether its cron
-     * schedule is disabled, or `null` at the first failure, which reported itself into [errors].
-     */
-    private fun checkAgent(
-        agent: Agent,
-        rel: String,
-        errors: MutableList<String>,
-    ): Pair<String, Boolean>? {
-        val validatedName = validator.checkAgentName(agent, rel, errors) ?: return null
-        val cronDisabled = validator.checkDefinition(agent, rel, errors) ?: return null
-        val refusal = sysEnvAllowlist.refusal(agent) ?: return validatedName to cronDisabled
-        val msg = "Agent '${agent.name}' in $rel $refusal; the agent is skipped."
-        logger.error(msg)
-        errors.add(msg)
-        return null
     }
 
     /** [cron] with its `enabled` reference resolved; `null` when the agent declares no schedule. */

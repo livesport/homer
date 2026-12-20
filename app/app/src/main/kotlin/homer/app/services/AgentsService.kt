@@ -1,5 +1,6 @@
 package homer.app.services
 
+import homer.app.infra.AgentDefinitionCheck
 import homer.app.infra.AgentDefinitionValidator
 import homer.app.infra.AgentInputChecks
 import homer.app.infra.AgentInputResolver
@@ -50,24 +51,31 @@ class AgentsService(
     /** Also gates the agent-file API's definition writes, so a refused definition never lands. */
     internal val sysEnvAllowlist = AgentSysEnvAllowlist(config.agentSysEnvNames)
 
-    private val scanner: AgentScanner =
-        AgentInputChecks(logger, inputResolver.paramValidator).let { inputChecks ->
-            AgentScanner(
-                AgentScanConfig(agentsSearchPath, config.maxConfigFileBytes),
+    private val inputChecks = AgentInputChecks(logger, inputResolver.paramValidator)
+
+    /** The definition-local checks shared by the reload scan and the agent-file write gate. */
+    internal val definitionCheck =
+        AgentDefinitionCheck(
+            logger,
+            AgentDefinitionValidator(
                 logger,
-                sysEnvResolver,
-                sysEnvAllowlist,
-                AgentDefinitionValidator(
-                    logger,
-                    config.runnerAliases,
-                    config.runnerTagSets,
-                    inputResolver,
-                    inputResolver.inputSchemaValidator,
-                    inputChecks,
-                ),
+                config.runnerAliases,
+                config.runnerTagSets,
+                inputResolver,
+                inputResolver.inputSchemaValidator,
                 inputChecks,
-            )
-        }
+            ),
+            sysEnvAllowlist,
+        )
+
+    private val scanner: AgentScanner =
+        AgentScanner(
+            AgentScanConfig(agentsSearchPath, config.maxConfigFileBytes),
+            logger,
+            sysEnvResolver,
+            definitionCheck,
+            inputChecks,
+        )
 
     private val stateRef = AtomicReference(scanner.scan().toState())
 
@@ -96,6 +104,9 @@ class AgentsService(
         val sourceDir = stateRef.get().sourceDirs[name] ?: return null
         return Path.of(agentsSearchPath).resolve(sourceDir)
     }
+
+    /** The catalog identity `rel` of the loaded agent [name], the one load errors print; null when not loaded. */
+    internal fun sourceDirOf(name: String): String? = stateRef.get().sourceDirs[name]
 
     /**
      * Rescans the agents outside any lock and publishes by compare-and-set on the snapshot the scan

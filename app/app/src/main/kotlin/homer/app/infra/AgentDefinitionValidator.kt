@@ -152,11 +152,14 @@ internal class AgentDefinitionValidator(
     ): Boolean {
         val runnerFilter = agent.runnerFilter
         if (runnerFilter is RunnerFilter.Alias && runnerFilter.alias !in runnerAliases) {
-            val msg =
-                "Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}' " +
-                    "(known: ${runnerAliases.sorted()}). Skipping."
-            logger.error(msg)
-            errors.add(msg)
+            logger.error(
+                "Agent '{}' in {} references unknown runner '{}' (known: {}). Skipping.",
+                agent.name,
+                rel,
+                runnerFilter.alias,
+                runnerAliases.sorted(),
+            )
+            errors.add("Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}'. Skipping.")
             return false
         }
         if (runnerFilter is RunnerFilter.Tags) {
@@ -207,11 +210,14 @@ internal class AgentDefinitionValidator(
                 return false
             }
             runnerCmds.firstOrNull { it.runner !in runnerAliases }?.let { bad ->
-                val msg =
-                    "Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' " +
-                        "in a runnerCmd (known: ${runnerAliases.sorted()}). Skipping."
-                logger.error(msg)
-                errors.add(msg)
+                logger.error(
+                    "Agent '{}' in {} references unknown runner '{}' in a runnerCmd (known: {}). Skipping.",
+                    agent.name,
+                    rel,
+                    bad.runner,
+                    runnerAliases.sorted(),
+                )
+                errors.add("Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' in a runnerCmd. Skipping.")
                 return false
             }
             val badPath =

@@ -142,6 +142,78 @@ class AgentFilesServiceTest {
         assertTrue(res.errors.isNotEmpty())
     }
 
+    @Test
+    fun `CWE-20 a refused root definition write leaves the file and the catalog unchanged`() {
+        val name = loadedName()
+        val file = root.resolve("my_agent/agent.json")
+        val bytesBefore = Files.readAllBytes(file)
+        val agentsBefore = agentsService.agents.toMap()
+        val bad = AgentFixtures.validAgentJson().replace("\"description\"", "\"runner\": \"ghost\",\n  \"description\"")
+
+        val res = service.write(name, "agent.json", bad)
+
+        val invalid = assertIs<AgentFilesService.FileOpResult.SchemaInvalid>(res)
+        assertTrue(invalid.errors.single().contains("unknown runner 'ghost'"), invalid.errors.toString())
+        assertTrue(bytesBefore.contentEquals(Files.readAllBytes(file)), "a refused write must leave the file unchanged")
+        assertEquals(agentsBefore, agentsService.agents, "a refused write must leave the catalog unchanged")
+    }
+
+    @Test
+    fun `CWE-20 a refused nested definition write creates no file and no nested-agent boundary`() {
+        val name = loadedName()
+        val content =
+            """
+            name: analysis
+            commands:
+              - !<cmd>
+                cmd: echo hi
+                timeout: 60
+            cron:
+              expression: "not a cron"
+            """.trimIndent()
+
+        val res = service.write(name, "nodes/analysis/agent.yaml", content, authorizeCreateAgent = { true })
+
+        val invalid = assertIs<AgentFilesService.FileOpResult.SchemaInvalid>(res)
+        assertTrue(invalid.errors.single().contains("invalid cron schedule"), invalid.errors.toString())
+        assertFalse(root.resolve("my_agent/nodes").exists(), "a refused nested write must leave no parent directories")
+        val entries = assertIs<AgentFilesService.FileOpResult.Ok<List<AgentFilesService.FileEntry>>>(service.list(name))
+        assertEquals(listOf("agent.json"), entries.value.map { it.path })
+        assertIs<AgentFilesService.FileOpResult.Ok<String>>(service.read(name, "agent.json"))
+    }
+
+    @Test
+    fun `CWE-20 an oversize definition is refused before validation and nothing is written`() {
+        val name = loadedName()
+        val cappedService = AgentFilesService(agentsService, TestFixtures.mockLogger(), maxConfigFileBytes = 512L)
+        val oversized = "name: analysis\ncommands: []\n" + "x".repeat(2048)
+
+        val res = cappedService.write(name, "nodes/analysis/agent.yaml", oversized, authorizeCreateAgent = { true })
+
+        val bad = assertIs<AgentFilesService.FileOpResult.BadRequest>(res)
+        assertTrue("cap 512B" in bad.msg, bad.msg)
+        assertFalse(root.resolve("my_agent/nodes").exists(), "an oversize definition must not touch disk")
+    }
+
+    @Test
+    fun `CWE-20 the write refusal reports the same text as load errors`() {
+        val name = loadedName()
+        val bad =
+            """
+            {
+              "name": "test_agent",
+              "commands": [{"type": "cmd", "cmd": "echo hi", "timeout": 60}],
+              "cron": {"expression": "not a cron"}
+            }
+            """.trimIndent()
+        val refusal = assertIs<AgentFilesService.FileOpResult.SchemaInvalid>(service.write(name, "agent.json", bad))
+
+        Files.writeString(root.resolve("my_agent/agent.json"), bad)
+        agentsService.reload()
+
+        assertEquals(agentsService.loadErrors.errors, refusal.errors)
+    }
+
     /**
      * CWE-285: a definition write bootstraps a new agent into the global namespace via the reload() it triggers, so it
      * needs the create-agent grant (EDIT on the DECLARED name), not only EDIT on the parent. Denied as not-found,
