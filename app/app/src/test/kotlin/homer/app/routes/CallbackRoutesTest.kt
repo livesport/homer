@@ -35,12 +35,14 @@ import homer.app.models.SrcType
 import homer.app.models.TagValidation
 import homer.app.models.TakeRunMessagesResponse
 import homer.app.models.TakenRunMessage
+import homer.app.services.ArtifactService
 import homer.app.services.DispatchGroupService
 import homer.app.services.HookEvent
 import homer.app.services.ProcessEventBroadcaster
 import homer.app.services.ProcessManager
 import homer.app.services.QuestionsService
 import homer.app.services.RESULT_TRANSFORM_MAX_BYTES
+import homer.app.services.ResultTokenService
 import homer.app.services.RunMessageHookOutput
 import homer.app.services.RunMessageStatus
 import homer.app.services.RunMessagesService
@@ -60,6 +62,7 @@ import io.ktor.server.testing.testApplication
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.coroutineScope
@@ -1371,6 +1374,96 @@ class CallbackRoutesTest {
 
             assertEquals(HttpStatusCode.OK, response.status)
             assertEquals("DONE", response.bodyAsText())
+        }
+
+    @Test
+    fun `CWE-613 a result fetch with the callback token of an ended run answers 409`() =
+        testApplication {
+            val file = resultFile("""{"summary":"SECRET-RESULT"}""")
+            val service = newService()
+            val token = runBlocking { service.registerProcess(1, "agent-a") }
+            runBlocking { service.expireForProcess(1) }
+            val artifacts = mockk<ArtifactService>(relaxed = true)
+            mountCallbackRoutes {
+                every { questionsService } returns service
+                every { artifactService } returns artifacts
+                coEvery { resultTokenService.resolve("tok-1") } returns record(consumerAgent = "agent-a")
+                servesResult(file)
+            }
+
+            val response =
+                client.get("/api/v1/callback/results/tok-1") {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                }
+
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            val body = response.bodyAsText()
+            assertFalse(body.contains(token))
+            assertFalse(body.contains("tok-1"))
+            assertFalse(body.contains("agent-a"))
+            assertFalse(body.contains("SECRET-RESULT"))
+            coVerify(exactly = 0) { artifacts.resolveArtifactPath(any(), any()) }
+        }
+
+    @Test
+    fun `CWE-613 a result fetch from an ended run answers 409 even with an invalid result token`() =
+        testApplication {
+            val service = newService()
+            val token = runBlocking { service.registerProcess(1, "agent-a") }
+            runBlocking { service.expireForProcess(1) }
+            val resultTokens = mockk<ResultTokenService>(relaxed = true)
+            mountCallbackRoutes {
+                every { questionsService } returns service
+                every { resultTokenService } returns resultTokens
+                coEvery { resultTokenService.resolve("tok-1") } returns null
+            }
+
+            val response =
+                client.get("/api/v1/callback/results/tok-1") {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                }
+
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            coVerify(exactly = 0) { resultTokens.resolve(any()) }
+        }
+
+    @Test
+    fun `a result fetch from a live run of the audience agent still succeeds`() =
+        testApplication {
+            val file = resultFile("""{"summary":"DONE"}""")
+            val service = newService()
+            val token = runBlocking { service.registerProcess(1, "agent-a") }
+            mountCallbackRoutes {
+                every { questionsService } returns service
+                coEvery { resultTokenService.resolve("tok-1") } returns record(consumerAgent = "agent-a")
+                servesResult(file)
+            }
+
+            val response =
+                client.get("/api/v1/callback/results/tok-1") {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                }
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("DONE", response.bodyAsText())
+        }
+
+    @Test
+    fun `a result fetch with an unknown callback token and a valid result token answers 401`() =
+        testApplication {
+            val service = newService()
+            runBlocking { service.registerProcess(1, "agent-a") }
+            mountCallbackRoutes {
+                every { questionsService } returns service
+                coEvery { resultTokenService.resolve("tok-1") } returns record(consumerAgent = "agent-a")
+            }
+
+            val response =
+                client.get("/api/v1/callback/results/tok-1") {
+                    header(HttpHeaders.Authorization, "Bearer not-a-token")
+                }
+
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
         }
 
     @Test

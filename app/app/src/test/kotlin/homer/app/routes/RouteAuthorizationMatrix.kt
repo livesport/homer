@@ -118,7 +118,7 @@ internal val ROUTE_AUTHZ: List<RouteAuthz> =
         ),
         callback(
             "GET /api/v1/callback/results/{token}",
-            "callback token + result token minted for the caller's agent (403 otherwise, ADR-0025)",
+            "callback token of a live run (409 once ended, ADR-0019) + result token minted for the caller's agent (403 otherwise, ADR-0025)",
             403,
             "/api/v1/callback/results/{resultToken}",
         ),
