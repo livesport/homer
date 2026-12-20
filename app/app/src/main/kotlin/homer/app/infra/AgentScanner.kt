@@ -1,10 +1,8 @@
 package homer.app.infra
 
-import com.charleskorn.kaml.Yaml
 import homer.app.EnvConstants
 import homer.app.models.Agent
 import homer.app.models.CronConfig
-import kotlinx.serialization.json.Json
 import org.slf4j.Logger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -31,8 +29,6 @@ internal class AgentScanner(
 ) {
     private val agentsSearchPath = config.agentsSearchPath
     private val maxConfigFileBytes = config.maxConfigFileBytes
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     fun scan(): AgentScan {
         val basePath = Path.of(agentsSearchPath)
@@ -94,9 +90,12 @@ internal class AgentScanner(
 
         try {
             val agent = readAgent(agentPath, rel, scan.errors) ?: return
-            // Before any `@SYSENV:` resolution: a refused name is never read, and the refusal
-            // does not reveal whether it is set (ADR-0037).
-            val (validatedName, cronDisabled) = definitionCheck.check(agent, rel, scan.errors) ?: return
+            // The shared check only reports; the scan logs what it reported, so a write through the
+            // gate, which runs the same check, logs nothing (ADR-0004).
+            val reported = scan.errors.size
+            val checked = definitionCheck.check(agent, rel, scan.errors)
+            logReported(scan.errors, reported)
+            val (validatedName, cronDisabled) = checked ?: return
 
             // HMR_AGENT_DIR is injected last so no author-set value can override it.
             val sysEnvBackedEnvNames = sysEnvResolver.secretNamesFor(agent.env)
@@ -151,14 +150,15 @@ internal class AgentScanner(
             return null
         }
         val raw = agentPath.readText()
-        val agent =
-            if (agentPath.extension == "json") {
-                json.decodeFromString<Agent>(raw)
-            } else {
-                Yaml.default.decodeFromString(Agent.serializer(), raw)
-            }
+        return AgentDefinitions.decode(raw, isYaml = agentPath.extension != "json")
+    }
 
-        return agent
+    /** Logs what the shared check reported into [errors] from [from] on: the check itself stays silent. */
+    private fun logReported(
+        errors: List<String>,
+        from: Int,
+    ) {
+        for (i in from until errors.size) logger.error(errors[i])
     }
 
     /** Claims [validatedName] for [rel], failing every directory that declares the same name; `false` = skip. */

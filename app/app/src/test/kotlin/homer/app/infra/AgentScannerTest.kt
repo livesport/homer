@@ -33,7 +33,7 @@ class AgentScannerTest {
         val inputChecks = AgentInputChecks(logger, ParamValidator())
         val validator =
             AgentDefinitionValidator(logger, setOf("local"), { emptyList() }, AgentInputResolver(), InputSchemaValidator(), inputChecks)
-        val definitionCheck = AgentDefinitionCheck(logger, validator, AgentSysEnvAllowlist(allowed))
+        val definitionCheck = AgentDefinitionCheck(validator, AgentSysEnvAllowlist(allowed))
         return AgentScanner(
             AgentScanConfig(root.toString(), maxConfigFileBytes),
             logger,

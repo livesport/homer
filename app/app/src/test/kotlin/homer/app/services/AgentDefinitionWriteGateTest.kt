@@ -6,9 +6,11 @@ import homer.app.infra.AgentDefinitionCheck
 import homer.app.infra.AgentDefinitionValidator
 import homer.app.infra.AgentInputChecks
 import homer.app.infra.AgentInputResolver
+import homer.app.infra.AgentLoadErrors
 import homer.app.infra.AgentSysEnvAllowlist
 import homer.app.infra.InputSchemaValidator
 import homer.app.infra.ParamValidator
+import homer.app.infra.SysEnvResolver
 import homer.app.services.AgentFilesService.FileOpResult
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertTimeoutPreemptively
@@ -25,6 +27,7 @@ class AgentDefinitionWriteGateTest {
     private fun gate(
         aliases: Set<String> = setOf("local"),
         allowed: Set<String> = setOf("LISTED"),
+        sysEnv: (String) -> String? = { null },
     ): AgentDefinitionWriteGate {
         val inputChecks = AgentInputChecks(logger, ParamValidator())
         val validator =
@@ -36,7 +39,11 @@ class AgentDefinitionWriteGateTest {
                 inputSchemaValidator = InputSchemaValidator(),
                 inputChecks = inputChecks,
             )
-        return AgentDefinitionWriteGate(logger, AgentDefinitionCheck(logger, validator, AgentSysEnvAllowlist(allowed)))
+        return AgentDefinitionWriteGate(
+            logger,
+            AgentDefinitionCheck(validator, AgentSysEnvAllowlist(allowed)),
+            SysEnvResolver(sysEnv),
+        )
     }
 
     private val gate = gate()
@@ -74,7 +81,13 @@ class AgentDefinitionWriteGateTest {
     @Test
     fun `an unparsable root definition reports its parse errors`() {
         val denial = gate.denial("agent.yaml", "agent.yaml", "agent", "not: valid agent yaml") { true }
-        assertIs<FileOpResult.SchemaInvalid>(denial)
+
+        val errors = assertIs<FileOpResult.SchemaInvalid>(denial).errors
+        assertEquals(1, errors.size, errors.toString())
+        val error = errors.single()
+        assertFalse(error.any { it.isISOControl() }, error)
+        assertTrue(error.length <= AgentLoadErrors.MAX_MESSAGE_CHARS, error)
+        assertFalse("valid agent yaml" in error, "the refusal must not echo the definition body: $error")
     }
 
     @Test
@@ -102,6 +115,19 @@ class AgentDefinitionWriteGateTest {
         val errors = assertIs<FileOpResult.SchemaInvalid>(denial).errors
         assertEquals(1, errors.size, errors.toString())
         assertTrue(errors.single().contains("unknown runner 'ghost'"), errors.toString())
+        assertFalse(errors.single().contains("local"), "the refusal must not list the configured aliases")
+    }
+
+    @Test
+    fun `CWE-200 a runnerCmd step naming an unknown runner is schema-invalid and lists no alias`() {
+        val content =
+            AgentFixtures.validAgentYaml() + "\nonStop:\n  - !<runnerCmd>\n    runner: ghost\n    execute: echo stop-done\n"
+
+        val denial = gate.denial("agent.yaml", "agent.yaml", "agent", content) { true }
+
+        val errors = assertIs<FileOpResult.SchemaInvalid>(denial).errors
+        assertEquals(1, errors.size, errors.toString())
+        assertTrue(errors.single().contains("unknown runner 'ghost' in a runnerCmd"), errors.toString())
         assertFalse(errors.single().contains("local"), "the refusal must not list the configured aliases")
     }
 
@@ -245,7 +271,19 @@ class AgentDefinitionWriteGateTest {
     fun `a definition whose env names only listed host variables passes`() {
         val content = AgentFixtures.validAgentYaml() + "\n  TOKEN: \"Bearer @SYSENV:LISTED\"\n"
 
-        assertNull(gate.denial("agent.yaml", "agent.yaml", "agent", content) { true })
+        val resolving = gate(sysEnv = { if (it == "LISTED") "open-sesame" else null })
+        assertNull(resolving.denial("agent.yaml", "agent.yaml", "agent", content) { true })
+    }
+
+    @Test
+    fun `CWE-20 a definition whose listed host variable is unset is schema-invalid, naming it`() {
+        val content = AgentFixtures.validAgentYaml() + "\n  TOKEN: \"Bearer @SYSENV:LISTED\"\n"
+
+        val denial = gate.denial("agent.yaml", "agent.yaml", "agent", content) { true }
+
+        val error = assertIs<FileOpResult.SchemaInvalid>(denial).errors.single()
+        assertTrue("'LISTED'" in error, error)
+        assertFalse("Bearer" in error, "the refusal must name the variable, not echo its value")
     }
 
     @Test
@@ -271,6 +309,19 @@ class AgentDefinitionWriteGateTest {
             AgentFixtures.validAgentYaml() +
                 "\ncron:\n  expression: \"* * * * *\"\n  enabled: \"@SYSENV:LISTED\"\n"
 
-        assertNull(gate.denial("agent.yaml", "agent.yaml", "agent", content) { true })
+        assertNull(gate(sysEnv = { if (it == "LISTED") "true" else null }).denial("agent.yaml", "agent.yaml", "agent", content) { true })
+    }
+
+    @Test
+    fun `CWE-20 a definition whose cron enabled resolves to a non-boolean is schema-invalid, naming it`() {
+        val content =
+            AgentFixtures.validAgentYaml() +
+                "\ncron:\n  expression: \"* * * * *\"\n  enabled: \"@SYSENV:LISTED\"\n"
+
+        val denial = gate(sysEnv = { if (it == "LISTED") "maybe" else null }).denial("agent.yaml", "agent.yaml", "agent", content) { true }
+
+        val error = assertIs<FileOpResult.SchemaInvalid>(denial).errors.single()
+        assertTrue("'LISTED'" in error && "cron.enabled" in error, error)
+        assertFalse("maybe" in error, "the refusal must name the variable, not echo its value")
     }
 }

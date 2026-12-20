@@ -1,23 +1,22 @@
 package homer.app.services
 
-import com.charleskorn.kaml.Yaml
 import homer.app.infra.AgentDefinitionCheck
+import homer.app.infra.AgentDefinitions
 import homer.app.infra.AgentLoadErrors
-import homer.app.models.Agent
-import kotlinx.serialization.json.Json
+import homer.app.infra.CronEnabled
+import homer.app.infra.SysEnvResolver
 import org.slf4j.Logger
 
 /**
  * The grant and definition gate of an [AgentFilesService.write] landing on a definition file: a write
  * creating an agent needs the create-agent grant on the declared name, and every definition passes the
- * shared [AgentDefinitionCheck]; duplicate names and cross-agent hooks stay at reload (ADR-0004, ADR-0068).
+ * shared [AgentDefinitionCheck] plus the `@SYSENV:` resolution the scan does after it (ADR-0004).
  */
 internal class AgentDefinitionWriteGate(
     private val logger: Logger,
     private val definitionCheck: AgentDefinitionCheck,
+    private val sysEnvResolver: SysEnvResolver,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     /**
      * The denial of a write landing at [landingRel] (relative to the agent's real directory), or null
      * when the write may proceed. [relPath] is the name the request used, the only one a 404 may echo;
@@ -57,7 +56,7 @@ internal class AgentDefinitionWriteGate(
         isYaml: Boolean,
     ): List<String> =
         try {
-            val agent = decodeAgent(content, isYaml)
+            val agent = AgentDefinitions.decode(content, isYaml)
             val errors = mutableListOf<String>()
             val checked = definitionCheck.check(agent, rel, errors)
             // A non-null verdict means the scan loads the definition even if it reported a
@@ -65,6 +64,10 @@ internal class AgentDefinitionWriteGate(
             if (checked == null) {
                 AgentLoadErrors.of(errors.ifEmpty { listOf("Agent definition rejected") }).errors
             } else {
+                // The scan resolves the `@SYSENV:` values and the cron switch after the shared
+                // check, and a resolution failure there drops the agent; refuse it alike.
+                sysEnvResolver.resolveMapValues(agent.env)
+                agent.cron?.let { CronEnabled.resolve(it.enabled, sysEnvResolver) }
                 emptyList()
             }
         } catch (e: Exception) {
@@ -78,18 +81,8 @@ internal class AgentDefinitionWriteGate(
         isYaml: Boolean,
     ): String? =
         try {
-            decodeAgent(content, isYaml).name
+            AgentDefinitions.decode(content, isYaml).name
         } catch (_: Exception) {
             null
-        }
-
-    private fun decodeAgent(
-        content: String,
-        isYaml: Boolean,
-    ): Agent =
-        if (isYaml) {
-            Yaml.default.decodeFromString(Agent.serializer(), content)
-        } else {
-            json.decodeFromString<Agent>(content)
         }
 }

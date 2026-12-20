@@ -28,7 +28,8 @@ open class AgentFilesService(
     private val fileOperations: FileOperations = LocalFileOperations(),
 ) {
     private val paths = AgentFilePathResolver(agentsService)
-    private val definitionGate = AgentDefinitionWriteGate(logger, agentsService.definitionCheck)
+    private val definitionGate =
+        AgentDefinitionWriteGate(logger, agentsService.definitionCheck, agentsService.sysEnvResolver)
 
     sealed class FileOpResult<out T> {
         data class Ok<T>(

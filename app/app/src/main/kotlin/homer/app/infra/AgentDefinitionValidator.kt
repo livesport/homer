@@ -36,11 +36,6 @@ internal class AgentDefinitionValidator(
     ): String? {
         val validatedName = validateAgentName(agent.name)
         if (validatedName == null) {
-            logger.error(
-                "Invalid agent name '{}' in {}. Only letters, digits, '_', '-' are allowed.",
-                agent.name,
-                rel,
-            )
             errors.add("Invalid agent name '${agent.name}' in $rel")
         }
         return validatedName
@@ -112,7 +107,6 @@ internal class AgentDefinitionValidator(
                     null
                 }
             } ?: return true
-        logger.error("Agent '{}' in {} {}. Skipping.", agent.name, rel, failure)
         errors.add("Agent '${agent.name}' in $rel $failure")
         return false
     }
@@ -124,17 +118,11 @@ internal class AgentDefinitionValidator(
         errors: MutableList<String>,
     ): Boolean {
         if (agent.commands.isEmpty()) {
-            logger.error("Agent '{}' in {} has no commands. Skipping.", agent.name, rel)
             errors.add("Agent '${agent.name}' in $rel has no commands")
             return false
         }
 
         if (agent.phaseTaggedSteps.any { (_, cmd) -> cmd is Command.LangGraph } && agent.dispatch?.enabled != true) {
-            logger.error(
-                "Agent '{}' in {} has a langgraph command but dispatch.enabled is not true. Skipping.",
-                agent.name,
-                rel,
-            )
             errors.add(
                 "Agent '${agent.name}' in $rel has a langgraph command but dispatch.enabled is not true",
             )
@@ -152,14 +140,7 @@ internal class AgentDefinitionValidator(
     ): Boolean {
         val runnerFilter = agent.runnerFilter
         if (runnerFilter is RunnerFilter.Alias && runnerFilter.alias !in runnerAliases) {
-            logger.error(
-                "Agent '{}' in {} references unknown runner '{}' (known: {}). Skipping.",
-                agent.name,
-                rel,
-                runnerFilter.alias,
-                runnerAliases.sorted(),
-            )
-            errors.add("Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}'. Skipping.")
+            errors.add("Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}'")
             return false
         }
         if (runnerFilter is RunnerFilter.Tags) {
@@ -202,22 +183,14 @@ internal class AgentDefinitionValidator(
         val runnerCmds = agent.phaseTaggedSteps.mapNotNull { (_, cmd) -> cmd as? Command.RunnerCmd }
         if (runnerCmds.isNotEmpty()) {
             if (runnerFilter != RunnerFilter.Alias("local")) {
-                val msg =
+                errors.add(
                     "Agent '${agent.name}' in $rel contains a runnerCmd command but uses ${runnerFilter.describe()}; " +
-                        "agents with runnerCmd must run on runner: local. Skipping."
-                logger.error(msg)
-                errors.add(msg)
+                        "agents with runnerCmd must run on runner: local",
+                )
                 return false
             }
             runnerCmds.firstOrNull { it.runner !in runnerAliases }?.let { bad ->
-                logger.error(
-                    "Agent '{}' in {} references unknown runner '{}' in a runnerCmd (known: {}). Skipping.",
-                    agent.name,
-                    rel,
-                    bad.runner,
-                    runnerAliases.sorted(),
-                )
-                errors.add("Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' in a runnerCmd. Skipping.")
+                errors.add("Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' in a runnerCmd")
                 return false
             }
             val badPath =
@@ -225,11 +198,10 @@ internal class AgentDefinitionValidator(
                     .flatMap { it.syncToRemote + it.syncFromRemote }
                     .firstOrNull { p -> p.startsWith("/") || p.split('/').contains("..") || p.isBlank() }
             if (badPath != null) {
-                val msg =
+                errors.add(
                     "Agent '${agent.name}' in $rel has an invalid runnerCmd sync path '$badPath' " +
-                        "(must be relative, non-blank, without '..'). Skipping."
-                logger.error(msg)
-                errors.add(msg)
+                        "(must be relative, non-blank, without '..')",
+                )
                 return false
             }
         }
@@ -248,12 +220,6 @@ internal class AgentDefinitionValidator(
         if (cron != null) {
             val cronError = CronSupport.validate(cron) ?: CronEnabled.checkRaw(cron.enabled)
             if (cronError != null) {
-                logger.error(
-                    "Agent '{}' in {} has an invalid cron schedule: {}. Skipping.",
-                    agent.name,
-                    rel,
-                    cronError,
-                )
                 errors.add("Agent '${agent.name}' in $rel has an invalid cron schedule: $cronError")
                 return null
             }
@@ -264,7 +230,6 @@ internal class AgentDefinitionValidator(
                 val reason =
                     "cron schedule disabled — required input ${unsatisfiable.first()} has no default; " +
                         "scheduled runs pass no inputs"
-                logger.error("Agent '{}' in {}: {}", agent.name, rel, reason)
                 errors.add("Agent '${agent.name}' in $rel: $reason")
                 cronDisabled = true
             }
@@ -284,12 +249,6 @@ internal class AgentDefinitionValidator(
             try {
                 inputSchemaValidator.precompile(inputSchema)
             } catch (e: Exception) {
-                logger.error(
-                    "Agent '{}' in {} has a malformed inputSchema: {}. Skipping.",
-                    agent.name,
-                    rel,
-                    e.message,
-                )
                 errors.add("Agent '${agent.name}' in $rel has a malformed inputSchema: ${e.message}")
                 return false
             }

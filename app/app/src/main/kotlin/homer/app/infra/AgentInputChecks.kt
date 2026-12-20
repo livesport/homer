@@ -33,11 +33,6 @@ internal class AgentInputChecks(
             agent.effectiveInputs
                 ?.firstOrNull { it.src == ParamSource.HEADER && ReservedHeaders.isReserved(it.paramName) }
         if (invalidHeader != null) {
-            logger.error(
-                "Agent '{}': header param '{}' is reserved and cannot be bound. Skipping.",
-                agent.name,
-                invalidHeader.paramName,
-            )
             errors.add(
                 "Agent '${agent.name}': header param '${invalidHeader.paramName}' is reserved and cannot be bound",
             )
@@ -48,12 +43,6 @@ internal class AgentInputChecks(
             agent.effectiveInputs
                 ?.firstOrNull { ReservedEnvNames.isReserved(it.envName) }
         if (invalidEnvName != null) {
-            logger.error(
-                "Agent '{}': input '{}' targets reserved envName '{}' (Homer / host-controlled). Skipping.",
-                agent.name,
-                invalidEnvName.paramName,
-                invalidEnvName.envName,
-            )
             errors.add(
                 "Agent '${agent.name}': input '${invalidEnvName.paramName}' targets reserved envName '${invalidEnvName.envName}'",
             )
@@ -63,13 +52,6 @@ internal class AgentInputChecks(
         val malformedEnvName =
             agent.effectiveInputs?.firstOrNull { !envNamePattern.matches(it.envName) }
         if (malformedEnvName != null) {
-            logger.error(
-                "Agent '{}': input '{}' has envName '{}' that is not a valid environment variable name " +
-                    "(^[A-Za-z_][A-Za-z0-9_]*$). Declare an explicit envName. Skipping.",
-                agent.name,
-                malformedEnvName.paramName,
-                malformedEnvName.envName,
-            )
             errors.add(
                 "Agent '${agent.name}': input '${malformedEnvName.paramName}' has invalid envName '${malformedEnvName.envName}'",
             )
@@ -99,12 +81,6 @@ internal class AgentInputChecks(
         }
         val badFromInputTag = fromInputTagProblem(agent)
         if (badFromInputTag != null) {
-            logger.error(
-                "Agent '{}': tags.fromInputs entry '{}' {}. Skipping.",
-                agent.name,
-                badFromInputTag.first,
-                badFromInputTag.second,
-            )
             errors.add("Agent '${agent.name}': tags.fromInputs entry '${badFromInputTag.first}' ${badFromInputTag.second}")
             return false
         }
@@ -145,22 +121,12 @@ internal class AgentInputChecks(
     ): Boolean {
         val badRuntimeKey = agent.tags.runtime.firstOrNull { !TagValidation.KEY_PATTERN.matches(it) }
         if (badRuntimeKey != null) {
-            logger.error(
-                "Agent '{}': tags.runtime key '{}' is not ^[A-Za-z0-9._-]{{1,64}}$. Skipping.",
-                agent.name,
-                badRuntimeKey,
-            )
             errors.add("Agent '${agent.name}': tags.runtime key '$badRuntimeKey' is not ^[A-Za-z0-9._-]{1,64}\$")
             return false
         }
         // A runtime key may not also be a fromInputs key: it could shadow an input-derived tag (ADR-0060).
         val overlappingKey = agent.tags.runtime.firstOrNull { it in agent.effectiveFromInputTags }
         if (overlappingKey != null) {
-            logger.error(
-                "Agent '{}': tags.runtime key '{}' also appears in tags.fromInputs; keys must be disjoint. Skipping.",
-                agent.name,
-                overlappingKey,
-            )
             errors.add(
                 "Agent '${agent.name}': tags.runtime key '$overlappingKey' also appears in tags.fromInputs; keys must be disjoint",
             )
@@ -181,11 +147,6 @@ internal class AgentInputChecks(
                 ?.entries
                 ?.firstOrNull { it.value.size > 1 }
         if (duplicateEnvName != null) {
-            logger.error(
-                "Agent '{}': multiple inputs target envName '{}'. Skipping.",
-                agent.name,
-                duplicateEnvName.key,
-            )
             errors.add("Agent '${agent.name}': multiple inputs target envName '${duplicateEnvName.key}'")
             return false
         }
@@ -196,12 +157,6 @@ internal class AgentInputChecks(
                 ?.entries
                 ?.firstOrNull { it.value.size > 1 }
         if (duplicateParam != null) {
-            logger.error(
-                "Agent '{}': duplicate input paramName '{}' for src '{}'. Skipping.",
-                agent.name,
-                duplicateParam.key.second,
-                duplicateParam.key.first,
-            )
             errors.add(
                 "Agent '${agent.name}': duplicate input paramName '${duplicateParam.key.second}' for src '${duplicateParam.key.first}'",
             )
@@ -211,11 +166,6 @@ internal class AgentInputChecks(
         val declarationErrors =
             agent.effectiveInputs.orEmpty().flatMap { paramValidator.validateDeclaration(it) }
         if (declarationErrors.isNotEmpty()) {
-            logger.error(
-                "Agent '{}': invalid input declaration: {}. Skipping.",
-                agent.name,
-                declarationErrors.joinToString("; "),
-            )
             errors.add("Agent '${agent.name}': " + declarationErrors.joinToString("; "))
             return false
         }
@@ -242,14 +192,6 @@ internal class AgentInputChecks(
                 }
         if (invalidResultEnvName != null) {
             val (kind, cmd, param) = invalidResultEnvName
-            logger.error(
-                "Agent '{}': {} '{}' captures a result into invalid envName '{}' " +
-                    "(reserved Homer/host name, or not matching ^[A-Za-z_][A-Za-z0-9_]*$). Skipping.",
-                agent.name,
-                kind,
-                cmd.label,
-                param.envName,
-            )
             errors.add(
                 "Agent '${agent.name}': $kind '${cmd.label}' captures a result into invalid envName '${param.envName}'",
             )
@@ -272,11 +214,10 @@ internal class AgentInputChecks(
         if (runTimeBoundExecutable != null) {
             val (kind, cmd, name) = runTimeBoundExecutable
             val source = runTimeNames.getValue(name)
-            val msg =
+            errors.add(
                 "Agent '${agent.name}': $kind '${cmd.label}' cmd references $source '{{$name}}'; " +
-                    "${if (source == "input") "an input" else "a captured result"} must not choose the executable"
-            logger.error("{}. Skipping.", msg)
-            errors.add(msg)
+                    "${if (source == "input") "an input" else "a captured result"} must not choose the executable",
+            )
             return false
         }
 

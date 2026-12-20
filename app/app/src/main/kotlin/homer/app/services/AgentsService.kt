@@ -44,7 +44,7 @@ class AgentsService(
     private val agentsSearchPath: String,
     private val logger: Logger,
     config: AgentLoadConfig = AgentLoadConfig(),
-    sysEnvResolver: SysEnvResolver = SysEnvResolver(),
+    internal val sysEnvResolver: SysEnvResolver = SysEnvResolver(),
     private val broadcaster: ProcessEventBroadcaster = ProcessEventBroadcaster(),
     inputResolver: AgentInputResolver = AgentInputResolver(),
 ) {
@@ -56,7 +56,6 @@ class AgentsService(
     /** The definition-local checks shared by the reload scan and the agent-file write gate. */
     internal val definitionCheck =
         AgentDefinitionCheck(
-            logger,
             AgentDefinitionValidator(
                 logger,
                 config.runnerAliases,
