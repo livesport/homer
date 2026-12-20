@@ -884,4 +884,46 @@ class RunnerCmdExecutorTest {
         verify { span.addEvent(SpanAttributes.EXEC_LOSS_EVENT, capture(event)) }
         assertEquals("failure_status_no_exit", event.captured.get(AttributeKey.stringKey(SpanAttributes.EXEC_LOSS_KIND)))
     }
+
+    @Test
+    fun `the check and main exec outputs carry the workspace and runner redactors`(
+        @org.junit.jupiter.api.io.TempDir tmp: Path,
+    ) = runTest {
+        val wsSecret = "w51"
+        val rnSecret = "r72"
+        val shell = FakeShell(mutableListOf(0, 0))
+        val session = FakeSession(shell)
+        val workdir = tmp.resolve("workdir").also { Files.createDirectories(it) }
+        val config =
+            TestFixtures.mockWorkspaceConfig(
+                projectRoot = workdir.parent,
+                workdir = workdir,
+                artifacts = workdir.parent.resolve("artifacts"),
+                env = mapOf("HMR_WORK_DIR" to workdir.toString(), "WS_TOKEN" to wsSecret),
+                secretEnvNames = setOf("WS_TOKEN"),
+            )
+        val context =
+            TestFixtures.mockExecutionContext(
+                workspace = TestFixtures.mockWorkspace(config),
+                stdOut = workdir.parent.resolve("cmd_0.out"),
+                stdErr = workdir.parent.resolve("cmd_0.err"),
+            )
+        val runner =
+            FakeRunner(
+                session,
+                runnerEnv = mapOf("RUNNER_TOKEN" to rnSecret),
+                sysEnvBackedEnvNames = setOf("RUNNER_TOKEN"),
+            )
+
+        RunnerCmdExecutor(
+            runners = RunnerRegistry(listOf(runner)).also { it.start(backgroundScope) },
+            activeSessions = ActiveSessionsRegistry(),
+            fileOperations = TestFixtures.mockFileOperations(),
+        ).execute(command(check = listOf("true")), context, TestFixtures.mockSpan())
+
+        assertEquals(2, shell.outputs.size, "the check and the main exec")
+        for (output in shell.outputs) {
+            assertEquals("ws=*** rn=***", output.redactor.redact("ws=$wsSecret rn=$rnSecret"))
+        }
+    }
 }

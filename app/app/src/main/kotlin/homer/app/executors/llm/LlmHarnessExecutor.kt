@@ -237,7 +237,13 @@ class LlmHarnessExecutor<C>(
                     env = attempt.context.workspace.config.env + processEnv,
                     interruptGrace = attempt.context.interruptGrace,
                 ),
-                ExecOutput(stdOut = attempt.out, stdErr = attemptErr, stdOutFilter = dropFilter, execLoss = attempt.span.execLossSink()),
+                ExecOutput(
+                    stdOut = attempt.out,
+                    stdErr = attemptErr,
+                    stdOutFilter = dropFilter,
+                    execLoss = attempt.span.execLossSink(),
+                    redactor = attempt.step.redactor,
+                ),
             )
         } catch (e: Throwable) {
             // Rethrow `e` itself: AgentExecutor tells a kill from an output-cap trip by its type. Read isActive

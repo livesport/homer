@@ -162,9 +162,9 @@ internal data class ExecEnding(
             else -> ExecLossKind.FAILURE_STATUS_NO_EXIT
         }
 
-    /** [this] ending as the run keeps it: every text redacted against [env], one line, capped, cut marked. */
-    fun toExecLoss(env: Map<String, String>): ExecLoss {
-        val redactor = execUrlRedactor(env)
+    /** [this] ending as the run keeps it: every text redacted with [redactor], one line, capped, cut marked. */
+    fun toExecLoss(redactor: SecretRedactor): ExecLoss {
+        // Every text field is redacted with [redactor], never the raw pod text (CWE-532, ADR-0047).
         val parsed = status()
         return ExecLoss(
             kind = classify().wire,
@@ -206,7 +206,7 @@ internal data class ExecEnding(
     }
 }
 
-/** [text] without its exec URL, with credential-length env values masked, one line, capped, its cut marked. */
+/** [text] without its exec URL, with secret values masked, one line, capped, its cut marked. */
 private fun clean(
     text: String,
     redactor: SecretRedactor,

@@ -362,6 +362,37 @@ class WhenEvaluatorTest {
         }
 
     @Test
+    fun `the constructor's redactor reaches the predicate's ExecOutput`() =
+        runTest {
+            val shell = mockk<ShellExecutor>()
+            val output = slot<ExecOutput>()
+            coEvery { shell.cmd(any(), capture(output)) } answers {
+                result(0, output.captured.stdOut, output.captured.stdErr)
+            }
+            val redactor = SecretRedactor.from(mapOf("TOKEN" to "abc"), setOf("TOKEN"))
+
+            WhenEvaluator(shell, artifacts, fileOperations, redactor = redactor)
+                .evaluate(When(When.Operator.ALL, listOf("e")), emptyMap(), 0)
+
+            assertEquals("token ***", output.captured.redactor.redact("token abc"))
+        }
+
+    @Test
+    fun `the constructor's default redactor is NONE`() =
+        runTest {
+            val shell = mockk<ShellExecutor>()
+            val output = slot<ExecOutput>()
+            coEvery { shell.cmd(any(), capture(output)) } answers {
+                result(0, output.captured.stdOut, output.captured.stdErr)
+            }
+
+            WhenEvaluator(shell, artifacts, fileOperations)
+                .evaluate(When(When.Operator.ALL, listOf("e")), emptyMap(), 0)
+
+            assertEquals(SecretRedactor.NONE, output.captured.redactor)
+        }
+
+    @Test
     fun `the predicate's exec reports a lost channel to the sink the caller handed the evaluator`() =
         runTest {
             val shell = mockk<ShellExecutor>()

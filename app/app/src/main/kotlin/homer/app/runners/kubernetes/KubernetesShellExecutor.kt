@@ -111,13 +111,13 @@ class KubernetesShellExecutor(
                 // Recorded whichever way this ends: the re-exec runs the argv the lost attempt never did (ADR-0103).
                 val loss = lossOf(lost.ending, request.env, output)
                 if (reexecs >= MAX_REEXECS_PER_STEP || reexecsUsed >= MAX_UNSTARTED_REEXECS_PER_SESSION) {
-                    lostChannelFailure(lost.lostCause, request.env, lost.snap, launched = false, lead = LOST_BEFORE_LAUNCH, loss)
+                    lostChannelFailure(lost.lostCause, request.env, lost.snap, launched = false, lead = LOST_BEFORE_LAUNCH, loss, output)
                 }
                 val remaining = (deadline - System.currentTimeMillis()).coerceAtLeast(0L)
                 // A re-exec without the time for one exit poll can only die as a timeout, with the
                 // pod-wide kill the claim just disproved; fail it as the loss it is (ADR-0103 amendment).
                 if (remaining < PodExitWait.POLL_INTERVAL_MS) {
-                    lostChannelFailure(lost.lostCause, request.env, lost.snap, launched = false, lead = LOST_BEFORE_LAUNCH, loss)
+                    lostChannelFailure(lost.lostCause, request.env, lost.snap, launched = false, lead = LOST_BEFORE_LAUNCH, loss, output)
                 }
                 reexecs++
                 reexecsUsed++
@@ -317,6 +317,7 @@ class KubernetesShellExecutor(
             if (check == PodProcessControl.CLAIM_EXISTS) true else null,
             lead,
             lossOf(ending, env, output),
+            output,
         )
     }
 
@@ -325,7 +326,7 @@ class KubernetesShellExecutor(
         ending: ExecEnding?,
         env: Map<String, String>,
         output: ExecOutput,
-    ): ExecLoss? = ending?.toExecLoss(env)?.also(output.execLoss::record)
+    ): ExecLoss? = ending?.toExecLoss(output.redactor + execUrlRedactor(env))?.also(output.execLoss::record)
 
     /**
      * Fails the step for a channel lost on a live pod: [lead] is the case the message names, [launched] what the run's
@@ -338,8 +339,9 @@ class KubernetesShellExecutor(
         launched: Boolean?,
         lead: String,
         loss: ExecLoss?,
+        output: ExecOutput,
     ): Nothing {
-        val msg = channelLostMessage(cause, env, snap, lead)
+        val msg = channelLostMessage(cause, env, snap, lead, output)
         onTermination(PodTermination(EXEC_CHANNEL_LOST, msg, launched, loss))
         throw PodFailedDuringExecutionException(EXEC_CHANNEL_LOST, msg, snap.events, null, channelLost = true)
     }
@@ -358,19 +360,20 @@ class KubernetesShellExecutor(
 
     /**
      * The one-line step error for a channel lost on a live pod: [lead] names the case, then the cause without its exec
-     * URL and the pod's last event, with credential-length env values masked (ADR-0047 rule 7).
+     * URL and the pod's last event, with the run's secrets and credential-length env values masked (ADR-0047 rule 7).
      */
     private fun channelLostMessage(
         cause: Throwable?,
         env: Map<String, String>,
         snap: PodDiagnostics.Snapshot,
         lead: String,
+        output: ExecOutput,
     ): String {
         val closed = cause?.let { "${it.javaClass.simpleName}: ${it.message}" } ?: "ended without an exit status"
         val text =
             "exec channel to pod $podName $lead: $closed. " +
                 (snap.events.lastOrNull() ?: snap.message)
-        return execUrlRedactor(env).redact(withoutExecUrl(text)).toOneLine()
+        return (output.redactor + execUrlRedactor(env)).redact(withoutExecUrl(text)).toOneLine()
     }
 
     private suspend fun failIfPodStopped(patient: Boolean) {

@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class TierEscalationTest {
     private val escalation =
@@ -99,5 +100,22 @@ class TierEscalationTest {
 
         verify { span.addEvent(SpanAttributes.EXEC_LOSS_EVENT, capture(event)) }
         assertEquals("failure_status_no_exit", event.captured.get(AttributeKey.stringKey(SpanAttributes.EXEC_LOSS_KIND)))
+    }
+
+    @Test
+    fun `the escalation predicate's ExecOutput carries the step's redactor`(
+        @TempDir dir: Path,
+    ) = runTest {
+        val tiered = command.copy(escalate = listOf(LlmEscalation(model = "big", whenClause = When(When.Operator.ALL, listOf("true")))))
+        val context = context(dir)
+        val output = slot<ExecOutput>()
+        coEvery { context.shell.cmd(any(), capture(output)) } returns
+            TestFixtures.mockCommandResult(exitCode = 0, stdOut = dir.resolve("o"), stdErr = dir.resolve("e"))
+        val redactor = SecretRedactor.from(mapOf("TOKEN" to "ab1"), setOf("TOKEN"))
+        val step = LlmStep(tiered, "hi", context, TestFixtures.mockSpan(), redactor)
+
+        assertTrue(escalation.escalates(step, 0, "failed", 1))
+
+        assertEquals("token ***", output.captured.redactor.redact("token ab1"))
     }
 }

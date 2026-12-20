@@ -274,6 +274,24 @@ class LangGraphExecutorTest {
         }
 
     @Test
+    fun `the shell ExecOutput carries the run's redactor`() =
+        runTest {
+            val command = Command.LangGraph(module = "g", timeout = 60)
+            val secretWorkspace = mockk<Workspace>(relaxed = true)
+            every { secretWorkspace.config } returns
+                TestFixtures.mockWorkspaceConfig(env = mapOf("TOKEN" to "ab1"), secretEnvNames = setOf("TOKEN"))
+            every { mockFileOperations.fileSize(mockStdOutPath) } returns 0
+            every { mockFileOperations.readTextBounded(mockStdOutPath, any()) } returns ""
+            val output = slot<ExecOutput>()
+            coEvery { mockShellExecutor.cmd(any(), capture(output)) } returns
+                TestFixtures.mockCommandResult(exitCode = 0, stdOut = mockStdOutPath, stdErr = mockStdErrPath)
+
+            langGraphExecutor.execute(command, executionContext.copy(workspace = secretWorkspace), mockSpan)
+
+            assertEquals("token ***", output.captured.redactor.redact("token ab1"))
+        }
+
+    @Test
     fun `a lost exec channel the shell reports lands on the step's span`() =
         runTest {
             val command = Command.LangGraph(module = "g", timeout = 60)

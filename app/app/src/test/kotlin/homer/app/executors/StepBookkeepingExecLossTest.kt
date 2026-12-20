@@ -1,8 +1,20 @@
 package homer.app.executors
 
 import homer.app.SpanAttributes
+import homer.app.fixtures.TestFixtures
+import homer.app.infra.ExecOutput
+import homer.app.infra.LocalFileOperations
+import homer.app.infra.ShellExecutor
+import homer.app.infra.WhenEvaluator
+import homer.app.models.Command
 import homer.app.models.ExecLoss
 import homer.app.models.ExecLossStatus
+import homer.app.models.When
+import homer.app.runners.RunnerSession
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
 import io.opentelemetry.api.common.AttributeKey
 import io.opentelemetry.api.trace.Span
 import io.opentelemetry.sdk.common.CompletableResultCode
@@ -10,6 +22,7 @@ import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.opentelemetry.sdk.trace.data.SpanData
 import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
 import io.opentelemetry.sdk.trace.export.SpanExporter
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -61,6 +74,31 @@ class StepBookkeepingExecLossTest {
         assertEquals(false, data.attributes.get(STDIN_CLOSED))
         assertEquals("", data.attributes.get(CLOSE_REASON))
     }
+
+    @Test
+    fun `evaluateWhen hands the command's redactor and the step's sink to the predicate`() =
+        runTest {
+            val output = slot<ExecOutput>()
+            val shell = mockk<ShellExecutor>()
+            coEvery { shell.cmd(any(), capture(output)) } answers {
+                TestFixtures.mockCommandResult(exitCode = 0, stdOut = output.captured.stdOut, stdErr = output.captured.stdErr)
+            }
+            val session = mockk<RunnerSession>()
+            every { session.shell } returns shell
+            val workspace =
+                TestFixtures.mockWorkspace(
+                    TestFixtures.mockWorkspaceConfig(
+                        env = mapOf("TOKEN" to "ab1"),
+                        secretEnvNames = setOf("TOKEN"),
+                    ),
+                )
+            val command = Command.Cmd(cmd = listOf("true"), timeout = 60, whenClause = When(When.Operator.ALL, listOf("true")))
+
+            val result = evaluateWhen(workspace, command, session, 0, LocalFileOperations(), TestFixtures.mockSpan())
+
+            assertEquals(WhenEvaluator.Result.Run, result)
+            assertEquals("token ***", output.captured.redactor.redact("token ab1"))
+        }
 
     @Test
     fun `a second loss on the same span overwrites the fields it carries, and both events stand`() {

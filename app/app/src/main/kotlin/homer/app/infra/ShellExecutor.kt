@@ -41,6 +41,8 @@ data class ExecOutput(
     val stdOutFilter: OutputLineFilter? = null,
     /** Where the runner reports a lost exec channel; [ExecLossSink.NONE] for a runner that cannot lose one (ADR-0103). */
     val execLoss: ExecLossSink = ExecLossSink.NONE,
+    /** The run's redactor for exec-loss text; never logged or serialized. [SecretRedactor.NONE] for callers without a run. */
+    val redactor: SecretRedactor = SecretRedactor.NONE,
 )
 
 /** Where a runner reports why an exec channel ended without an exit status; the step's span records it (ADR-0103). */

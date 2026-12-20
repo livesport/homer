@@ -67,7 +67,8 @@ fun ExecutionContext.timeoutFor(command: Command): Duration = (timeoutOverrideSe
 fun ExecutionContext.secretRedactor(): SecretRedactor = SecretRedactor.from(workspace.config.env, workspace.config.secretEnvNames)
 
 /** This step's output files carrying [span]'s exec-loss sink, as every executor hands them to its shell call. */
-fun ExecutionContext.execOutput(span: Span): ExecOutput = ExecOutput(stdOut, stdErr, execLoss = span.execLossSink())
+fun ExecutionContext.execOutput(span: Span): ExecOutput =
+    ExecOutput(stdOut, stdErr, execLoss = span.execLossSink(), redactor = secretRedactor())
 
 /** Records the command's stdout on this span as `output.value` through [redactor], or a file pointer past the size cap. */
 fun Span.setOutputValue(

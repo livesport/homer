@@ -227,6 +227,23 @@ class LlmHarnessExecutorTest {
             assertEquals("failure_status_no_exit", event.captured.get(AttributeKey.stringKey(SpanAttributes.EXEC_LOSS_KIND)))
         }
 
+    @Test
+    fun `the attempt's ExecOutput carries the step's redactor`() =
+        runTest {
+            val secret = "ab1"
+            val secretWorkspace =
+                TestFixtures.mockWorkspace(
+                    TestFixtures.mockWorkspaceConfig(env = mapOf("TOKEN" to secret), secretEnvNames = setOf("TOKEN")),
+                )
+            val output = slot<ExecOutput>()
+            coEvery { context.shell.cmd(any(), capture(output)) } returns
+                TestFixtures.mockCommandResult(exitCode = 0, stdOut = stdOut, stdErr = stdErr)
+
+            executor.execute(claude(), context.copy(workspace = secretWorkspace), span)
+
+            assertEquals("token ***", output.captured.redactor.redact("token $secret"))
+        }
+
     // ========== retry ==========
 
     @Test

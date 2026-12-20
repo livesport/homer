@@ -129,6 +129,7 @@ internal suspend fun evaluateWhen(
         artifactsDir = workspace.config.artifacts,
         fileOperations = fileOperations,
         execLoss = span.execLossSink(),
+        redactor = SecretRedactor.from(workspace.config.env, workspace.config.secretEnvNames),
     ).evaluate(clause, workspace.config.env, index)
 }
 

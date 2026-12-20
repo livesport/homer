@@ -117,6 +117,15 @@ request format the kubelet answers, not the framing logic, and the pinned client
 status frame Homer captures on the way past. The accepted cost is that Homer tracks the client's
 exec request format across its upgrades.
 
+The run's redactor reaches the loss record on `ExecOutput.redactor`, which defaults to
+`SecretRedactor.NONE` (ADR-0052). Every site that builds an `ExecOutput` with a real exec-loss
+sink passes the run's redactor, and each is covered by a test; the default keeps sink-less callers
+such as `SshRunnerSession`, which cannot record a loss, compiling unchanged. The alternative
+rejected was a required parameter with no default, forcing every sink-less caller to pass `NONE`
+explicitly: unlike `langfuseTraceTags` (ADR-0052), whose every caller had a real sink, a
+sink-less caller records no text, so the default cannot leak; the compiler signal is replaced by
+the per-site wiring tests.
+
 ## Amendment (2026-12-07): a loss before the command started is retried, opt-in
 
 Most of the observed losses are not the case this decision was written for. An env-file upload

@@ -6,6 +6,7 @@
 
 - **Security: a fired dispatch or continuation keeps masked an input that was secret at registration** — An input the target was edited to map to a different, non-secret env name is still redacted on the fired run. See [ADR-0052](docs/adr/0052-redaction-metadata-is-captured-with-the-run.md).
 - **Security: the agent-file API refuses non-canonical definition file names** — A case variant, or a trailing dot or space, of agent.yaml or agent.json is refused, so it cannot create an agent without the create-agent grant.
+- **Security: a lost Kubernetes exec channel's record masks every secret** — The exec-loss record and step error screen short and host-resolved secret values before spans, logs and the status API. See [ADR-0047](docs/adr/0047-security-by-design-and-threat-model.md).
 
 ## [1.49.0] - 2026-12-20
 
