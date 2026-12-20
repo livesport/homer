@@ -1,15 +1,22 @@
 package homer.app.runners.kubernetes
 
 import homer.app.exceptions.PodFailedDuringExecutionException
+import homer.app.executors.execLossSink
 import homer.app.infra.ExecLossSink
 import homer.app.infra.ExecOutput
 import homer.app.infra.ExecRequest
+import homer.app.infra.SecretRedactor
 import homer.app.models.ExecLoss
 import homer.app.models.PodTermination
 import io.kubernetes.client.openapi.apis.CoreV1Api
 import io.kubernetes.client.openapi.models.CoreV1EventList
 import io.mockk.every
 import io.mockk.mockk
+import io.opentelemetry.sdk.common.CompletableResultCode
+import io.opentelemetry.sdk.trace.SdkTracerProvider
+import io.opentelemetry.sdk.trace.data.SpanData
+import io.opentelemetry.sdk.trace.export.SimpleSpanProcessor
+import io.opentelemetry.sdk.trace.export.SpanExporter
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -257,6 +264,94 @@ class KubernetesExecLossTest {
     }
 
     @Test
+    fun `a secret shorter than the credential floor never reaches span attributes, runner termination or the step error (CWE-532)`(
+        @TempDir tmp: Path,
+    ) = runTest {
+        val secret = "q7z"
+        val redactor = SecretRedactor.from(mapOf("SHORT" to secret), setOf("SHORT"))
+        val status =
+            """{"status":"Failure","reason":"R-$secret","message":"see $secret",""" +
+                """"details":{"causes":[{"reason":"C","message":"also $secret"}]}}"""
+        val ending =
+            Ending("failure_status_no_exit", 1006, true) {
+                val bytes = status.toByteArray()
+                it.statusChunk(bytes, 0, bytes.size)
+                it.closed(1006, "closed after $secret at wss://api/exec?command=true")
+            }
+        val pod = LostPod(ending, cause = RuntimeException("cause quoting $secret"))
+        val seen = mutableListOf<PodTermination>()
+        val recorded = mutableListOf<ExecLoss>()
+        val exporter = CollectingExporter()
+        val span =
+            SdkTracerProvider
+                .builder()
+                .addSpanProcessor(SimpleSpanProcessor.create(exporter))
+                .build()
+                .get("test")
+                .spanBuilder("command_execution_1")
+                .startSpan()
+        val output =
+            ExecOutput(
+                stdOut = tmp.resolve("out"),
+                stdErr = tmp.resolve("err"),
+                execLoss =
+                    ExecLossSink { loss ->
+                        recorded += loss
+                        span.execLossSink().record(loss)
+                    },
+                redactor = redactor,
+            )
+
+        val thrown =
+            assertThrows<PodFailedDuringExecutionException> {
+                pod.executor(runningPodApi(), seen).cmd(request(env = mapOf("SHORT" to secret)), output)
+            }
+        span.end()
+
+        val loss = assertNotNull(seen.single().execLoss)
+        assertFalse(loss.toString().contains(secret), "the loss record masks the short secret: $loss")
+        assertFalse(seen.single().message.contains(secret), "runner.termination.message masks it: ${seen.single().message}")
+        assertFalse(thrown.message.orEmpty().contains(secret), "the step error masks it: ${thrown.message}")
+        assertTrue(seen.single().message.contains("***"), "the value is masked, not dropped: ${seen.single().message}")
+        assertTrue(thrown.message.orEmpty().contains("***"), "the step error masks the value: ${thrown.message}")
+        assertEquals(listOf(loss), recorded, "the loss reaches the sink once")
+        val spanData = exporter.spans.single()
+        val attributes = "${spanData.attributes.asMap()} ${spanData.events.single().attributes.asMap()}"
+        assertFalse(attributes.contains(secret), "the span attributes and event mask the short secret: $attributes")
+        assertTrue(attributes.contains("***"), "the span masks the value: $attributes")
+    }
+
+    @Test
+    fun `a secret resolved only from the host environment never reaches the exec-loss record (CWE-532)`(
+        @TempDir tmp: Path,
+    ) = runTest {
+        val hostSecret = "hostonly-q9w1"
+        val redactor =
+            SecretRedactor.from(emptyMap(), setOf("HOST_TOKEN"), hostEnv = { if (it == "HOST_TOKEN") hostSecret else null })
+        val status =
+            """{"status":"Failure","message":"see $hostSecret","details":{"causes":[{"reason":"C","message":"$hostSecret"}]}}"""
+        val ending =
+            Ending("failure_status_no_exit", 1006, true) {
+                val bytes = status.toByteArray()
+                it.statusChunk(bytes, 0, bytes.size)
+                it.closed(1006, "closed after $hostSecret")
+            }
+        val recorded = mutableListOf<ExecLoss>()
+        val seen = mutableListOf<PodTermination>()
+
+        val thrown =
+            assertThrows<PodFailedDuringExecutionException> {
+                LostPod(ending, cause = RuntimeException("cause quoting $hostSecret"))
+                    .executor(runningPodApi(), seen)
+                    .cmd(request(env = emptyMap()), output(tmp, recorded, redactor))
+            }
+
+        val text = recorded.single().toString() + seen.single().message + thrown.message.orEmpty()
+        assertFalse(text.contains(hostSecret), "the host-resolved secret must not be recorded: $text")
+        assertTrue(text.contains("***"), "the value is masked, not dropped: $text")
+    }
+
+    @Test
     fun `an ordinary exit records no loss`(
         @TempDir tmp: Path,
     ) = runTest {
@@ -294,9 +389,11 @@ class KubernetesExecLossTest {
     private fun output(
         tmp: Path,
         recorded: MutableList<ExecLoss>,
-    ) = ExecOutput(stdOut = tmp.resolve("out"), stdErr = tmp.resolve("err"), execLoss = sink(recorded))
+        redactor: SecretRedactor = SecretRedactor.NONE,
+    ) = ExecOutput(stdOut = tmp.resolve("out"), stdErr = tmp.resolve("err"), execLoss = sink(recorded), redactor = redactor)
 
-    private fun request() = ExecRequest(command = listOf("true"), timeout = 10.seconds, env = mapOf("TOKEN" to SECRET))
+    private fun request(env: Map<String, String> = mapOf("TOKEN" to SECRET)) =
+        ExecRequest(command = listOf("true"), timeout = 10.seconds, env = env)
 
     private fun executor(
         client: KubernetesExecClient,
@@ -314,6 +411,7 @@ class KubernetesExecLossTest {
     /** A pod whose command's channel ends [ending]'s way, with every other exec of the step answering as usual. */
     private class LostPod(
         private val ending: Ending,
+        private val cause: Throwable? = null,
     ) {
         val started = mutableListOf<List<String>>()
         private val probe = ExecEndingProbe()
@@ -324,7 +422,11 @@ class KubernetesExecLossTest {
                     every { errorStream } returns ByteArrayInputStream(ByteArray(0))
                     every { outputStream } returns ByteArrayOutputStream()
                     every { waitFor(any<Long>(), any<TimeUnit>()) } returns true
-                    every { exitValue() } returns EXEC_NO_EXIT_STATUS_SENTINEL
+                    if (cause != null) {
+                        every { exitValue() } throws cause
+                    } else {
+                        every { exitValue() } returns EXEC_NO_EXIT_STATUS_SENTINEL
+                    }
                 },
                 probe,
             )
@@ -362,6 +464,19 @@ class KubernetesExecLossTest {
         val status: Boolean,
         val prepare: (ExecEndingProbe) -> Unit,
     )
+
+    private class CollectingExporter : SpanExporter {
+        val spans = mutableListOf<SpanData>()
+
+        override fun export(spans: Collection<SpanData>): CompletableResultCode {
+            this.spans.addAll(spans)
+            return CompletableResultCode.ofSuccess()
+        }
+
+        override fun flush(): CompletableResultCode = CompletableResultCode.ofSuccess()
+
+        override fun shutdown(): CompletableResultCode = CompletableResultCode.ofSuccess()
+    }
 
     private companion object {
         const val SECRET = "s3cr3t/t0ken+value"

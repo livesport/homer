@@ -1,5 +1,6 @@
 package homer.app.runners.kubernetes
 
+import homer.app.infra.SecretRedactor
 import homer.app.models.ExecLossStatus
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -85,7 +86,7 @@ class ExecEndingTest {
         clock.tick(30)
         probe.closed(1006, "gone")
 
-        val loss = probe.snapshot().toExecLoss(emptyMap())
+        val loss = probe.snapshot().toExecLoss(SecretRedactor.NONE)
 
         assertEquals(30L, loss.channelOpenMs)
         assertEquals(120L, loss.stdoutBytes)
@@ -100,7 +101,7 @@ class ExecEndingTest {
         val encoded = URLEncoder.encode(secret, StandardCharsets.UTF_8)
         val status = """{"status":"Failure","message":"token $secret refused","details":{"causes":[{"message":"$encoded"}]}}"""
 
-        val loss = ending(statusBytes = status.toByteArray()).toExecLoss(mapOf("TOKEN" to secret))
+        val loss = ending(statusBytes = status.toByteArray()).toExecLoss(execUrlRedactor(mapOf("TOKEN" to secret)))
 
         val recorded = loss.toString()
         assertFalse(recorded.contains(secret), "the raw env value must not be recorded: $recorded")
@@ -109,10 +110,30 @@ class ExecEndingTest {
     }
 
     @Test
+    fun `a secret shorter than the credential floor never reaches the exec-loss record (CWE-532)`() {
+        val secret = "ab12"
+        val status =
+            """{"status":"Failure","reason":"R-$secret","message":"token $secret refused",""" +
+                """"details":{"causes":[{"reason":"Cause-$secret","message":"see $secret"}]}}"""
+        val redactor = SecretRedactor.from(mapOf("SHORT" to secret), setOf("SHORT"))
+
+        val loss = ending(closeCode = 1006, closeReason = "closed after $secret", statusBytes = status.toByteArray()).toExecLoss(redactor)
+
+        val recorded = loss.toString()
+        assertFalse(recorded.contains(secret), "the short secret must not be recorded: $recorded")
+        assertTrue(recorded.contains("***"), "the value is masked, not dropped: $recorded")
+        val parsed = assertNotNull(loss.status)
+        assertFalse(parsed.status.contains(secret), "status: ${parsed.status}")
+        assertFalse(parsed.reason.contains(secret), "reason: ${parsed.reason}")
+        assertFalse(parsed.message.contains(secret), "message: ${parsed.message}")
+        assertTrue(parsed.causes.all { !it.contains(secret) && it.contains("***") }, "causes masked: ${parsed.causes}")
+    }
+
+    @Test
     fun `an exec URL in the close reason becomes a placeholder`() {
         val reason = "wss://api/api/v1/namespaces/homer/pods/pod-1/exec?command=env&command=SECRET%3Dabc closed"
 
-        val loss = ending(closeCode = 1006, closeReason = reason).toExecLoss(emptyMap())
+        val loss = ending(closeCode = 1006, closeReason = reason).toExecLoss(SecretRedactor.NONE)
 
         assertFalse(loss.closeReason.contains("command="), "the URL must not be recorded: ${loss.closeReason}")
         assertTrue(loss.closeReason.contains("[exec URL]"), "the URL is masked, not dropped: ${loss.closeReason}")
@@ -123,7 +144,7 @@ class ExecEndingTest {
         // Far over the cap before one-lining, far under it after: only collapsed whitespace was cut.
         val message = (1..20).joinToString(" ".repeat(100)) { "abc" }
 
-        val loss = ending(statusBytes = """{"status":"Failure","message":"$message"}""".toByteArray()).toExecLoss(emptyMap())
+        val loss = ending(statusBytes = """{"status":"Failure","message":"$message"}""".toByteArray()).toExecLoss(SecretRedactor.NONE)
 
         val recorded = loss.status?.message.orEmpty()
         assertTrue(recorded.length < TERMINATION_MESSAGE_MAX_CHARS, "the one-lined text is well under the cap")
@@ -134,7 +155,7 @@ class ExecEndingTest {
     fun `a status message past the cap is cut and marked`() {
         val message = "x".repeat(TERMINATION_MESSAGE_MAX_CHARS + 200)
 
-        val loss = ending(statusBytes = """{"status":"Failure","message":"$message"}""".toByteArray()).toExecLoss(emptyMap())
+        val loss = ending(statusBytes = """{"status":"Failure","message":"$message"}""".toByteArray()).toExecLoss(SecretRedactor.NONE)
 
         val recorded = loss.status?.message.orEmpty()
         assertEquals(TERMINATION_MESSAGE_MAX_CHARS, recorded.length)
@@ -145,7 +166,9 @@ class ExecEndingTest {
     fun `more causes than the record keeps are cut and marked`() {
         val causes = (1..12).joinToString(",") { """{"reason":"Cause$it","message":"m$it"}""" }
 
-        val loss = ending(statusBytes = """{"status":"Failure","details":{"causes":[$causes]}}""".toByteArray()).toExecLoss(emptyMap())
+        val loss =
+            ending(statusBytes = """{"status":"Failure","details":{"causes":[$causes]}}""".toByteArray())
+                .toExecLoss(SecretRedactor.NONE)
 
         val recorded = loss.status?.causes.orEmpty()
         assertEquals(8, recorded.size)
@@ -165,12 +188,12 @@ class ExecEndingTest {
         val ending = probe.snapshot()
         assertEquals(MAX_STATUS_FRAME_BYTES, ending.statusBytes?.size, "the kept copy stops at the cap")
         assertEquals(ExecLossKind.UNPARSABLE_STATUS, ending.classify(), "a frame cut mid-JSON no longer parses")
-        assertNull(ending.toExecLoss(emptyMap()).status, "a frame the cap cut records no parsed status")
+        assertNull(ending.toExecLoss(SecretRedactor.NONE).status, "a frame the cap cut records no parsed status")
     }
 
     @Test
     fun `a status frame with no fields still parses, so it is not an unparsable status`() {
-        val loss = ending(statusBytes = "{}".toByteArray()).toExecLoss(emptyMap())
+        val loss = ending(statusBytes = "{}".toByteArray()).toExecLoss(SecretRedactor.NONE)
 
         assertEquals(ExecLossKind.FAILURE_STATUS_NO_EXIT.wire, loss.kind)
         assertEquals(ExecLossStatus(), assertNotNull(loss.status))

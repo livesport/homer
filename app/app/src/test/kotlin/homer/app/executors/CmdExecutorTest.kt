@@ -39,6 +39,7 @@ class CmdExecutorTest {
     private lateinit var mockStdOutPath: Path
     private lateinit var mockStdErrPath: Path
     private lateinit var executionContext: ExecutionContext
+    private lateinit var mockConfig: WorkspaceConfig
 
     @BeforeEach
     fun setup() {
@@ -51,7 +52,7 @@ class CmdExecutorTest {
         mockStdOutPath = mockk(relaxed = true)
         mockStdErrPath = mockk(relaxed = true)
 
-        val mockConfig = mockk<WorkspaceConfig>(relaxed = true)
+        mockConfig = mockk<WorkspaceConfig>(relaxed = true)
         every { mockConfig.artifacts } returns mockArtifactsPath
         every { mockConfig.env } returns mapOf("TEST_ENV" to "value")
         every { mockWorkspace.config } returns mockConfig
@@ -383,5 +384,23 @@ class CmdExecutorTest {
                     any(),
                 )
             }
+        }
+
+    @Test
+    fun `execOutput hands the run's redactor to the shell`() =
+        runTest {
+            val secret = "ab1"
+            every { mockConfig.env } returns mapOf("SHORT" to secret)
+            every { mockConfig.secretEnvNames } returns setOf("SHORT")
+            every { mockFileOperations.fileSize(mockStdOutPath) } returns 0
+            every { mockFileOperations.readTextBounded(mockStdOutPath, any()) } returns ""
+            val output = slot<ExecOutput>()
+            coEvery { mockShellExecutor.cmd(any(), capture(output)) } answers {
+                TestFixtures.mockCommandResult(exitCode = 0, stdOut = mockStdOutPath, stdErr = mockStdErrPath)
+            }
+
+            cmdExecutor.execute(Command.Cmd(cmd = listOf("echo", "hi"), timeout = 60), executionContext, mockSpan)
+
+            assertEquals("token ***", output.captured.redactor.redact("token $secret"))
         }
 }

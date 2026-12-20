@@ -52,7 +52,13 @@ internal class TierEscalation<C>(
             context.workspace.config.env +
                 mapOf(EnvConstants.LLM_OUTCOME to outcome, EnvConstants.LLM_EXIT_CODE to exitCode.toString())
         val result =
-            WhenEvaluator(context.shell, context.workspace.config.artifacts, fileOperations, execLoss = step.span.execLossSink())
+            WhenEvaluator(
+                context.shell,
+                context.workspace.config.artifacts,
+                fileOperations,
+                execLoss = step.span.execLossSink(),
+                redactor = step.redactor,
+            )
                 // The stem names the tier whose `when` this is (tier + 1, the one being judged), not the
                 // tier that just ran, so `escalate_<cmdIndex>_1.out` holds tier 1's expressions. See ADR-0079.
                 .evaluate(next.whenClause, env, context.cmdIndex, artifactStem = "escalate_${context.cmdIndex}_${tier + 1}")
