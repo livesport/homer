@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-06-16
 deciders: Lukáš Vlk
-amended: 2026-08-11, 2026-11-15, 2026-11-20, 2026-11-21
+amended: 2026-08-11, 2026-11-15, 2026-11-20, 2026-11-21, 2026-12-20
 ---
 # ADR-0025: Capability-token read-by-reference for large continuation results
 
@@ -105,6 +105,13 @@ column (schema v7) set at mint time to the continuation's `targetAgentName`, and
 process's agent (looked up via `QuestionsService.registrationFor`) to equal that
 audience — otherwise `403`. The check **fails closed** when the caller's
 registration is absent (e.g. after a restart wiped the in-memory registry).
+
+> **Amendment (2026-12-20) —** The audience check now reads the caller through
+> `QuestionsService.liveRegistration`, so a closed or absent registration
+> answers `409` (ADR-0019's late-helper status) before the result token is
+> resolved — still failing closed; the absent case is reachable only in a purge
+> race, since the registry drops the callback token with the registration. A
+> live foreign agent still answers `403`.
 
 This does **not** weaken the reusability in decision #3. Homer resumes a parked
 LangGraph thread by re-running the *same* target agent as a fresh process

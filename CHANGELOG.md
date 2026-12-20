@@ -4,6 +4,7 @@
 
 ### Homer
 
+- **Security: a by-reference result fetch requires a live calling run** — GET /api/v1/callback/results/{token} answers 409 once the callback token's run has ended, like the other callback routes.
 - **Security: a fired dispatch or continuation keeps masked an input that was secret at registration** — An input the target was edited to map to a different, non-secret env name is still redacted on the fired run. See [ADR-0052](docs/adr/0052-redaction-metadata-is-captured-with-the-run.md).
 - **Security: the agent-file API refuses non-canonical definition file names** — A case variant, or a trailing dot or space, of agent.yaml or agent.json is refused, so it cannot create an agent without the create-agent grant.
 

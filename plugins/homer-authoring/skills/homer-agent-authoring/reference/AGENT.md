@@ -4161,8 +4161,9 @@ HMR_RESULT_TOKEN="$TOKEN" homer-result --out r.txt  # or to a file
 
 The token is **reusable within its TTL** (`server.dispatch.resultTokenTtlSec`,
 default 3600 s), scoped to that one sub-process's artifact, and audience-bound:
-only a process running the continuation's target agent can redeem it — any
-other caller gets `403` ("Result token not valid for this agent"). The same
+only a live run of the continuation's target agent can redeem it — an ended
+run's token answers `409`, any other live caller gets `403` ("Result token not
+valid for this agent"). The same
 `--result-jsonpath` transform that would have applied to an inline result is
 applied server-side at fetch. Results larger than 4 MiB cannot be transformed
 server-side (a transform request answers `413`), so when a transform is set

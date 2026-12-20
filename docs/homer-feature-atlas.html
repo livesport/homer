@@ -2152,8 +2152,9 @@ JSON</code></pre>
             arrives as a <code>resultRef</code> capability token instead, and one over 4 MiB as <code>result: null</code>
             with <code>resultTooLarge: true</code>; with no JsonPath the payload carries <code>result: null</code>, no ref
             and no marker. Fetch the full, server-side transformed value with
-            <code>homer-result</code>. The token is audience-bound: only the continuation's target agent can redeem
-            it, any other gets <code>403</code>.</p>
+            <code>homer-result</code>. The token is audience-bound: only a live run of the continuation's target
+            agent can redeem it — an ended run's token answers <code>409</code>, any other live caller gets
+            <code>403</code>.</p>
           <pre><code>HMR_RESULT_TOKEN="$TOKEN" homer-result --out result.txt</code></pre>
         </article>
 

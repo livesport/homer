@@ -31,6 +31,7 @@ import homer.app.services.HookEvent
 import homer.app.services.QuestionsService
 import homer.app.services.RESULT_TRANSFORM_MAX_BYTES
 import homer.app.services.RunMessageHookOutput
+import homer.app.services.liveRegistration
 import homer.app.toResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -265,15 +266,16 @@ private fun Route.callbackResultRoutes(deps: CallbackDeps) {
             // caller's agent matching the token's audience, so a leaked token is useless to others (ADR-0025).
             get("/{token}") {
                 val callerProcessId = call.resolveCallbackProcess(questionsService) ?: return@get
+                // A closed or unknown calling run is refused before the result token is looked up
+                // (409, ADR-0019, CWE-613).
+                val callerAgent = questionsService.liveRegistration(callerProcessId).agentName
                 val token = call.pathParameter("token")
                 val record = resultTokenService.resolve(token)
                 if (record == null) {
                     call.respond(HttpStatusCode.Unauthorized, ErrorResponse(msg = "Invalid or expired result token"))
                     return@get
                 }
-                // Audience check: the caller must run the agent the token was minted for.
-                // Fail closed when the caller's registration is gone (e.g. after a restart).
-                val callerAgent = questionsService.registrationFor(callerProcessId)?.agentName
+                // Audience check: a live caller must run the agent the token was minted for (ADR-0025).
                 if (callerAgent != record.consumerAgent) {
                     call.respond(HttpStatusCode.Forbidden, ErrorResponse(msg = "Result token not valid for this agent"))
                     return@get
