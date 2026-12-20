@@ -59,8 +59,14 @@ internal class AgentDefinitionWriteGate(
         try {
             val agent = decodeAgent(content, isYaml)
             val errors = mutableListOf<String>()
-            definitionCheck.check(agent, rel, errors)
-            AgentLoadErrors.of(errors).errors
+            val checked = definitionCheck.check(agent, rel, errors)
+            // A non-null verdict means the scan loads the definition even if it reported a
+            // non-fatal error, such as disabling an unsatisfiable cron schedule.
+            if (checked == null) {
+                AgentLoadErrors.of(errors.ifEmpty { listOf("Agent definition rejected") }).errors
+            } else {
+                emptyList()
+            }
         } catch (e: Exception) {
             logger.debug("Agent definition rejected: {}", e.message)
             AgentLoadErrors.of(listOf(e.message ?: "Failed to parse agent definition")).errors

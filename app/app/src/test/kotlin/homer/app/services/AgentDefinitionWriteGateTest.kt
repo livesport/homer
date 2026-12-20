@@ -220,6 +220,17 @@ class AgentDefinitionWriteGateTest {
     }
 
     @Test
+    fun `a definition whose unsatisfiable cron the loader disables is accepted`() {
+        val content =
+            AgentFixtures.validAgentYaml() +
+                "\ncron:\n  expression: \"0 * * * *\"\n" +
+                "inputSchema:\n  type: object\n  properties:\n    who:\n      type: string\n" +
+                "  required:\n    - who\n"
+
+        assertNull(gate.denial("agent.yaml", "agent.yaml", "agent", content) { true })
+    }
+
+    @Test
     fun `a definition whose env names an unlisted host variable is schema-invalid, naming it`() {
         val content = AgentFixtures.validAgentYaml() + "\n  TOKEN: \"Bearer @SYSENV:UNLISTED\"\n"
 

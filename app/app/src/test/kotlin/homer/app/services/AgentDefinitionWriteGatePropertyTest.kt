@@ -87,7 +87,7 @@ class AgentDefinitionWriteGatePropertyTest {
                     val result =
                         files.write("parent", "nodes/candidate/agent.json", content, authorizeCreateAgent = { true })
 
-                    if (scanErrors.isNotEmpty()) {
+                    if (c.name !in scanService.agents.keys) {
                         val refusal = assertIs<AgentFilesService.FileOpResult.SchemaInvalid>(result, content)
                         assertEquals(scanErrors, refusal.errors, "gate and scan must report the same refusal for $content")
                         val target = writeRoot.resolve("parent/nodes/candidate/agent.json")
