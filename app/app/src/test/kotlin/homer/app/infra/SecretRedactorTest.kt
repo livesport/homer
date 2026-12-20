@@ -86,8 +86,7 @@ class SecretRedactorTest {
 
     @Test
     fun `an env key shadows a same-named host variable`() {
-        // The workspace value is the one the child process can echo; the host value
-        // under the same name is not what lands in the command env.
+        // Both the workspace value and the shadowed host value are screened (CWE-532, ADR-0047).
         val r =
             SecretRedactor.from(
                 env = mapOf("TOKEN" to "workspace-value"),
@@ -96,7 +95,66 @@ class SecretRedactorTest {
             )
 
         assertEquals("saw ***", r.redact("saw workspace-value"))
-        assertEquals("saw host-value", r.redact("saw host-value"))
+        assertEquals("saw ***", r.redact("saw host-value"))
+    }
+
+    @Test
+    fun `a referenced host secret is screened even when a workspace key shadows its name (CWE-532)`() {
+        val hostToken = "tok-HOST-ABCDEF123456"
+        val workspaceToken = "tok-WORKSPACE-654321"
+        val r =
+            SecretRedactor.from(
+                env = mapOf("AUTH" to "Bearer $hostToken", "TOKEN" to workspaceToken),
+                // What SysEnvResolver.secretNamesFor returns for that raw value.
+                secretEnvNames = setOf("AUTH", "TOKEN"),
+                hostEnv = { name -> hostToken.takeIf { name == "TOKEN" } },
+            )
+
+        assertEquals("auth: ***", r.redact("auth: Bearer $hostToken"))
+        assertEquals("token is ***", r.redact("token is $hostToken"))
+        assertEquals("workspace is ***", r.redact("workspace is $workspaceToken"))
+    }
+
+    @Test
+    fun `minNeedleLength applies to each source of a shadowed secret name`() {
+        val r =
+            SecretRedactor.from(
+                env = mapOf("SHORT_ENV" to "envshrt", "SHORT_HOST" to "hostlong"),
+                secretEnvNames = setOf("SHORT_ENV", "SHORT_HOST"),
+                hostEnv = { name ->
+                    when (name) {
+                        "SHORT_ENV" -> "host-long-enough"
+                        "SHORT_HOST" -> "hostsht"
+                        else -> null
+                    }
+                },
+                minNeedleLength = 8,
+            )
+
+        // The below-floor workspace value does not suppress the host value under the same name.
+        assertEquals("saw envshrt", r.redact("saw envshrt"))
+        assertEquals("saw ***", r.redact("saw host-long-enough"))
+        // The at-floor workspace value stays a needle; the below-floor host value is excluded.
+        assertEquals("saw ***", r.redact("saw hostlong"))
+        assertEquals("saw hostsht", r.redact("saw hostsht"))
+    }
+
+    @Test
+    fun `escaped forms of a shadowed host value are masked at both levels`() {
+        val hostSecret = "line1\npa\"ss\\word"
+        val r =
+            SecretRedactor.from(
+                env = mapOf("TOKEN" to "workspace-value"),
+                secretEnvNames = setOf("TOKEN"),
+                hostEnv = { hostSecret },
+            )
+
+        val single = buildJsonObject { put("output", "use $hostSecret now") }.toString()
+        val inner = buildJsonObject { put("token", hostSecret) }.toString()
+        val double = buildJsonObject { put("payload", inner) }.toString()
+        assertEquals("""{"output":"use *** now"}""", r.redact(single))
+        assertEquals("""{"payload":"{\"token\":\"***\"}"}""", r.redact(double))
+        assertEquals("use *** now", r.redact("use $hostSecret now"))
     }
 
     @Test

@@ -1807,6 +1807,31 @@ class ProcessTest {
     }
 
     @Test
+    fun `failureReasonRedactor masks a referenced host token when a workspace key shadows its name`() {
+        // A sys-env-backed name whose workspace env carries a same-named key: the real host value is the one
+        // a failure message can echo, so it stays a needle beside the workspace value (CWE-532, ADR-0047).
+        val hostPath = requireNotNull(System.getenv("PATH")) { "PATH is expected to be set" }
+        val agent =
+            AgentFixtures.simpleAgent().copy(
+                env = mapOf("PATH" to "workspace-path-value"),
+                sysEnvBackedEnvNames = setOf("PATH"),
+            )
+        val processWithShadowing =
+            Process(
+                processDeps(),
+                RunSpec(
+                    agent = agent,
+                    queryParams = emptyMap(),
+                    parentContext = testContext,
+                ),
+            )
+
+        val redactor = processWithShadowing.failureReasonRedactor
+        assertEquals("the path was ***", redactor.redact("the path was $hostPath"))
+        assertEquals("the workspace path was ***", redactor.redact("the workspace path was workspace-path-value"))
+    }
+
+    @Test
     fun `failureReasonRedactor masks an operator global whose value is sys-env backed`() {
         // A run that fails before its workspace exists is screened by this redactor alone, so the
         // operator's `@SYSENV`-backed global has to be one of its sources too. ADR-0047 rule 7.

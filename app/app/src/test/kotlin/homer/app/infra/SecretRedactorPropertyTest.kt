@@ -55,15 +55,32 @@ class SecretRedactorPropertyTest {
     /** The JSON-escaped spelling kotlinx writes for [value] inside a document, without the quotes. */
     private fun escapedForm(value: String): String = JsonPrimitive(value).toString().removeSurrounding("\"")
 
+    /** A redactor whose single secret name carries distinct workspace and host values. */
+    private fun shadowedRedactor(
+        workspaceSecret: String,
+        hostSecret: String,
+    ): SecretRedactor =
+        SecretRedactor.from(
+            env = mapOf(SECRET_NAME to workspaceSecret),
+            secretEnvNames = setOf(SECRET_NAME),
+            hostEnv = { name -> hostSecret.takeIf { name == SECRET_NAME } },
+        )
+
     @Test
     fun `no occurrence of a generated secret survives redaction`() {
         runTest {
-            checkAll(200, secrets) { secret ->
-                val redactor = SecretRedactor.from(mapOf(SECRET_NAME to secret), setOf(SECRET_NAME), hostEnv = { null })
-                val redacted = redactor.redact("before $secret after")
+            checkAll(200, secrets, secrets) { workspaceSecret, hostSecret ->
+                val redactor = shadowedRedactor(workspaceSecret, hostSecret)
+                val redacted = redactor.redact("before $workspaceSecret and $hostSecret after")
                 assertFalse(
-                    redacted.contains(secret),
-                    "a ${secret.length}-character secret survived redaction at index ${redacted.indexOf(secret)}",
+                    redacted.contains(workspaceSecret),
+                    "a ${workspaceSecret.length}-character workspace secret survived redaction " +
+                        "at index ${redacted.indexOf(workspaceSecret)}",
+                )
+                assertFalse(
+                    redacted.contains(hostSecret),
+                    "a ${hostSecret.length}-character host secret survived redaction " +
+                        "at index ${redacted.indexOf(hostSecret)}",
                 )
             }
         }
@@ -71,21 +88,31 @@ class SecretRedactorPropertyTest {
 
     /**
      * Callers redact encoded text (`JsonElement.toString()`), where a secret's quotes, backslashes
-     * and newlines appear escaped — the form `from` adds needles for. The escaped spelling must not
-     * survive in a redacted document either.
+     * and newlines appear escaped — the form `from` adds needles for. The escaped spelling of either
+     * the workspace or the shadowed host value must not survive in a redacted document either.
      */
     @Test
     fun `no escaped occurrence of a generated secret survives redaction of a JSON document`() {
         runTest {
-            checkAll(200, secrets) { secret ->
-                val redactor = SecretRedactor.from(mapOf(SECRET_NAME to secret), setOf(SECRET_NAME), hostEnv = { null })
-                val encoded = buildJsonObject { put("result", "before $secret after") }.toString()
+            checkAll(200, secrets, secrets) { workspaceSecret, hostSecret ->
+                val redactor = shadowedRedactor(workspaceSecret, hostSecret)
+                val encoded =
+                    buildJsonObject {
+                        put("workspace", "before $workspaceSecret after")
+                        put("host", "before $hostSecret after")
+                    }.toString()
                 val redacted = redactor.redact(encoded)
-                val escaped = escapedForm(secret)
+                val workspaceEscaped = escapedForm(workspaceSecret)
                 assertFalse(
-                    redacted.contains(escaped),
-                    "the ${escaped.length}-character escaped form of a ${secret.length}-character secret " +
-                        "survived redaction at index ${redacted.indexOf(escaped)}",
+                    redacted.contains(workspaceEscaped),
+                    "the ${workspaceEscaped.length}-character escaped form of a ${workspaceSecret.length}-character " +
+                        "workspace secret survived redaction at index ${redacted.indexOf(workspaceEscaped)}",
+                )
+                val hostEscaped = escapedForm(hostSecret)
+                assertFalse(
+                    redacted.contains(hostEscaped),
+                    "the ${hostEscaped.length}-character escaped form of a ${hostSecret.length}-character " +
+                        "host secret survived redaction at index ${redacted.indexOf(hostEscaped)}",
                 )
             }
         }

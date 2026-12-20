@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-08-21
 deciders: Lukáš Vlk
-amended: 2026-09-23, 2026-09-30, 2026-10-06, 2026-10-16, 2026-11-05, 2026-11-20, 2026-11-21, 2026-11-25, 2026-11-26, 2026-11-30, 2026-12-01, 2026-12-03, 2026-12-04, 2026-12-10
+amended: 2026-09-23, 2026-09-30, 2026-10-06, 2026-10-16, 2026-11-05, 2026-11-20, 2026-11-21, 2026-11-25, 2026-11-26, 2026-11-30, 2026-12-01, 2026-12-03, 2026-12-04, 2026-12-10, 2026-12-20
 ---
 # ADR-0047: Security is a design input, and these are the boundaries it defends
 
@@ -404,6 +404,8 @@ remote subresource; a future HTML surface needs an explicit policy override befo
 
 - **Env first, host second.** A workspace key shadows a same-named host variable, and the workspace
   value is the one the child can echo.
+
+> **Amendment (2026-12-20) — SecretRedactor screens both sources; the bullet above is reversed.**
 - **Escaped forms are needles too.** Callers redact JSON-encoded text, where a secret containing
   `\n`, `"` or `\` appears escaped, so each value is also matched in its kotlinx-escaped form at two
   levels: attribute encoding, and a JSON document carrying the secret as a string value.
