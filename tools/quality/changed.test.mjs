@@ -12,6 +12,7 @@ import {
   buildFailures,
   consoleErrors,
   declaredNames,
+  dtoContract,
   formatFindings,
   fromCodeQuality,
   gradleTasks,
@@ -572,6 +573,14 @@ test('requireConsoleModules names the npm ci fix when console/node_modules is mi
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('dtoContract leaves the row not run, with a note, on a checkout without console/node_modules', () => {
+  const reported = [];
+  const ctx = { root: '/repo', notes: [], report: (...args) => reported.push(args) };
+  dtoContract(ctx, () => false);
+  assert.deepEqual(reported, []);
+  assert.deepEqual(ctx.notes, ['dto-contract: not run without console/node_modules (npm ci in console/)']);
 });
 
 test('changed.mjs refuses a console change without console/node_modules, naming npm ci', () => {

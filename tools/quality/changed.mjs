@@ -431,9 +431,15 @@ function backendMutation({ root, base, report }) {
   else report('mutation-backend', readCodeQuality(path.join(root, 'app', 'app', 'build', 'reports', 'pitest', 'gl-code-quality-mutation-backend.json')));
 }
 
-function dtoContract(ctx) {
+export function dtoContract(ctx, exists = fs.existsSync) {
   const { root, report } = ctx;
   const backendFile = path.join(root, 'app', 'app', 'build', 'reports', 'dto-contract', 'backend-dtos.json');
+  // `quality:dto-types` runs from console/node_modules; a backend-only change on a checkout without it
+  // leaves the row not run (CI's full pipeline decides dto-contract), never a tool error.
+  if (!exists(path.join(root, 'console', 'node_modules'))) {
+    ctx.notes.push('dto-contract: not run without console/node_modules (npm ci in console/)');
+    return;
+  }
   if (npm(ctx, 'quality:dto-types') !== 0) return report('dto-contract', [], `npm run quality:dto-types failed; see ${OUT}/quality-dto-types.log`);
   if (!fs.existsSync(backendFile)) return report('dto-contract', [], 'DtoContractTest wrote no backend-dtos.json');
   report('dto-contract', compareDtos(readJson(backendFile), readJson(path.join(root, 'console', 'reports', 'dto-contract', 'console-dtos.json'))).findings);
