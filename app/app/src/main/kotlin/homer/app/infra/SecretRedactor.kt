@@ -34,9 +34,13 @@ class SecretRedactor private constructor(
             hostEnv: (String) -> String? = System::getenv,
             minNeedleLength: Int = 1,
         ): SecretRedactor {
-            // Env first, host second: a workspace key shadows a same-named host
-            // variable, and the workspace value is the one the child can echo (ADR-0047).
-            val values = secretEnvNames.mapNotNull { env[it] ?: hostEnv(it) }.filter { it.length >= minNeedleLength }
+            // Both sources are screened: a workspace key shadows a same-named host
+            // variable whose referenced value the child can still echo (CWE-532, ADR-0047).
+            val values =
+                secretEnvNames
+                    .flatMap { listOfNotNull(env[it], hostEnv(it)) }
+                    .distinct()
+                    .filter { it.length >= minNeedleLength }
             if (values.isEmpty()) return NONE
             // Callers redact JSON-encoded text, where a secret with \n, " or \ appears escaped: match those forms
             // too, at two levels (attribute encoding, and a JSON document carrying it as a string) (ADR-0047).

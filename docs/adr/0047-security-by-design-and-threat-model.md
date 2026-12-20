@@ -402,8 +402,9 @@ remote subresource; a future HTML surface needs an explicit policy override befo
 
 ## Amendment (2026-11-21): why `SecretRedactor` screens the way it does
 
-- **Env first, host second.** A workspace key shadows a same-named host variable, and the workspace
-  value is the one the child can echo.
+- **Both sources are screened; the workspace value is one of them.** A workspace key shadows a
+  same-named host variable that `@SYSENV:` can still reference, so each secret name contributes its
+  workspace value and its host value as needles.
 - **Escaped forms are needles too.** Callers redact JSON-encoded text, where a secret containing
   `\n`, `"` or `\` appears escaped, so each value is also matched in its kotlinx-escaped form at two
   levels: attribute encoding, and a JSON document carrying the secret as a string value.
