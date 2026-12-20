@@ -113,7 +113,7 @@ class ExecEndingTest {
     fun `a secret shorter than the credential floor never reaches the exec-loss record (CWE-532)`() {
         val secret = "ab12"
         val status =
-            """{"status":"Failure","reason":"R-$secret","message":"token $secret refused",""" +
+            """{"status":"Failure-$secret","reason":"R-$secret","message":"token $secret refused",""" +
                 """"details":{"causes":[{"reason":"Cause-$secret","message":"see $secret"}]}}"""
         val redactor = SecretRedactor.from(mapOf("SHORT" to secret), setOf("SHORT"))
 
