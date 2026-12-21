@@ -91,7 +91,7 @@ internal class AgentScanner(
         try {
             val agent = readAgent(agentPath, rel, scan.errors) ?: return
             // The shared check only reports; the scan logs what it reported, so a write through the
-            // gate, which runs the same check, logs no refusals — its warn-only notes still log (ADR-0004).
+            // gate, which runs the same check, logs no ERROR line — its warn-only notes still log (ADR-0004).
             val reported = scan.errors.size
             val checked = definitionCheck.check(agent, rel, scan.errors)
             logReported(scan.errors, reported)
@@ -153,7 +153,10 @@ internal class AgentScanner(
         return AgentDefinitions.decode(raw, isYaml = agentPath.extension != "json")
     }
 
-    /** Logs what the shared check reported into [errors] from [from] on: the check itself stays silent. */
+    /**
+     * Logs what the shared check reported into [errors] from [from] on: the check logs no refusal itself;
+     * its warn-only notes, the unknown-runner alias warns included, still log.
+     */
     private fun logReported(
         errors: List<String>,
         from: Int,

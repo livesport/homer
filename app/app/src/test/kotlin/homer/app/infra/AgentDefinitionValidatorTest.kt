@@ -66,6 +66,39 @@ class AgentDefinitionValidatorTest {
     }
 
     @Test
+    fun `the unknown-runner warns log the alias stripped of control characters and capped`() {
+        assertNull(validator.checkDefinition(AgentFixtures.simpleAgent(name = "a").copy(runner = "ghost\nFAKE"), "dir", errors))
+        assertTrue(errors.single().contains("unknown runner"), errors.single())
+        verify {
+            logger.warn(
+                match<String> { "references unknown runner '{}'" in it },
+                eq("a"),
+                eq("dir"),
+                match<String> { alias -> alias.none { it.isISOControl() } && alias.length <= 64 },
+                eq(listOf("local")),
+            )
+        }
+    }
+
+    @Test
+    fun `the runnerCmd unknown-runner warn logs the alias stripped of control characters and capped`() {
+        val agent = stoppableAgent(onStop = listOf(runnerCmdStep(runner = "ghost\nFAKE")))
+
+        assertNull(validator.checkDefinition(agent, "dir", errors))
+
+        assertTrue(errors.single().contains("unknown runner"), errors.single())
+        verify {
+            logger.warn(
+                match<String> { "unknown runner '{}' in a runnerCmd" in it },
+                eq("a"),
+                eq("dir"),
+                match<String> { alias -> alias.none { it.isISOControl() } && alias.length <= 64 },
+                eq(listOf("local")),
+            )
+        }
+    }
+
+    @Test
     fun `a schedule no required input can satisfy is disabled, not skipped`() {
         val agent = AgentFixtures.simpleAgent(name = "a").copy(cron = CronConfig("0 * * * *"), inputs = listOf(Param(paramName = "q")))
         assertEquals(true, validator.checkDefinition(agent, "dir", errors))

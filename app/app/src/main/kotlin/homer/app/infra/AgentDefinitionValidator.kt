@@ -145,7 +145,7 @@ internal class AgentDefinitionValidator(
                 "Agent '{}' in {} references unknown runner '{}' (known: {})",
                 agent.name,
                 rel,
-                runnerFilter.alias,
+                logSafe(runnerFilter.alias),
                 runnerAliases.sorted(),
             )
             errors.add("Agent '${agent.name}' in $rel references unknown runner '${runnerFilter.alias}'")
@@ -203,7 +203,7 @@ internal class AgentDefinitionValidator(
                     "Agent '{}' in {} references unknown runner '{}' in a runnerCmd (known: {})",
                     agent.name,
                     rel,
-                    bad.runner,
+                    logSafe(bad.runner),
                     runnerAliases.sorted(),
                 )
                 errors.add("Agent '${agent.name}' in $rel references unknown runner '${bad.runner}' in a runnerCmd")
@@ -271,5 +271,12 @@ internal class AgentDefinitionValidator(
         }
 
         return true
+    }
+
+    /** The caller-written runner alias as the operator's log line carries it: one line and capped (CWE-117). */
+    private fun logSafe(raw: String): String = raw.filterNot { it.isISOControl() }.take(LOGGED_ALIAS_CHARS)
+
+    companion object {
+        private const val LOGGED_ALIAS_CHARS = 64
     }
 }

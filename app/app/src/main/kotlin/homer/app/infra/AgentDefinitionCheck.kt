@@ -14,7 +14,7 @@ internal class AgentDefinitionCheck(
     /**
      * The name, definition and `@SYSENV:` checks, in order: [agent]'s validated name and whether its cron
      * schedule is disabled, or `null` at the first failure, which reported itself into [errors]. It only
-     * reports: the scan logs its refusals, the write gate answers them as 422s (ADR-0004).
+     * reports, logging no refusal itself; its warn-only notes, the unknown-runner alias warns, still log (ADR-0004).
      */
     fun check(
         agent: Agent,
