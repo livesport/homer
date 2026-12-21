@@ -2,7 +2,7 @@
 status: accepted
 date: 2026-04-30
 deciders: Lukáš Vlk
-amended: 2026-11-20
+amended: 2026-11-20, 2026-12-20
 ---
 # ADR-0004: Agent file editing API
 
@@ -178,3 +178,20 @@ cannot delete directories. A leftover chain from `write()` wedges no name, but i
 discovery walk entries of the agent's budget (ADR-0068), and nothing can remove it through the API.
 A file raced into the new directory makes the removal fail, and the directory stays; the `409` then
 reports it truthfully.
+
+## Amendment (2026-12-20): the catalog-context checks that stay at reload, and the pre-check that was rejected
+
+The write gate runs every load-time check a definition carries alone: it decodes with the loader's
+own decoder and reports the shared definition check's verdict, so a write the next reload would
+reject for what the definition says is refused with 422 and never lands. Two refusals stay at
+reload, because the gate cannot decide them from the definition alone: a name two directories
+claim, and a cross-agent hook whose target is not loaded. The residual is real: such a definition
+passes the gate, lands, and the reload then skips it — a nested one wedges a subtree no grant can
+reach (ADR-0068), and a colliding name drops the innocent claimant with it. Recovery needs
+filesystem access. That is accepted, and a best-effort catalog pre-check in the gate (refuse a name
+the current catalog already holds, a hook naming an unloaded target) was rejected: the catalog is a
+snapshot, so the pre-check decides on state the write's own reload can invalidate — two concurrent
+writes of one name both pass it, and a reload landing between the check and the write makes it
+refuse a definition that would have loaded or pass one that still collides. It closes no wedge, and
+the recovery path must stay open regardless, while it adds a false refusal the reload would have to
+arbitrate anyway.

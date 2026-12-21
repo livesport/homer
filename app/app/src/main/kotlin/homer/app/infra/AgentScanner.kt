@@ -1,10 +1,8 @@
 package homer.app.infra
 
-import com.charleskorn.kaml.Yaml
 import homer.app.EnvConstants
 import homer.app.models.Agent
 import homer.app.models.CronConfig
-import kotlinx.serialization.json.Json
 import org.slf4j.Logger
 import java.nio.file.Files
 import java.nio.file.Path
@@ -26,14 +24,11 @@ internal class AgentScanner(
     config: AgentScanConfig,
     private val logger: Logger,
     private val sysEnvResolver: SysEnvResolver,
-    private val sysEnvAllowlist: AgentSysEnvAllowlist,
-    private val validator: AgentDefinitionValidator,
+    private val definitionCheck: AgentDefinitionCheck,
     private val inputChecks: AgentInputChecks,
 ) {
     private val agentsSearchPath = config.agentsSearchPath
     private val maxConfigFileBytes = config.maxConfigFileBytes
-
-    private val json = Json { ignoreUnknownKeys = true }
 
     fun scan(): AgentScan {
         val basePath = Path.of(agentsSearchPath)
@@ -95,9 +90,12 @@ internal class AgentScanner(
 
         try {
             val agent = readAgent(agentPath, rel, scan.errors) ?: return
-            // Before any `@SYSENV:` resolution: a refused name is never read, and the refusal
-            // does not reveal whether it is set (ADR-0037).
-            val (validatedName, cronDisabled) = checkAgent(agent, rel, scan.errors) ?: return
+            // The shared check only reports; the scan logs what it reported, so a write through the
+            // gate, which runs the same check, logs no ERROR line — its warn-only notes still log (ADR-0004).
+            val reported = scan.errors.size
+            val checked = definitionCheck.check(agent, rel, scan.errors)
+            logReported(scan.errors, reported)
+            val (validatedName, cronDisabled) = checked ?: return
 
             // HMR_AGENT_DIR is injected last so no author-set value can override it.
             val sysEnvBackedEnvNames = sysEnvResolver.secretNamesFor(agent.env)
@@ -126,24 +124,6 @@ internal class AgentScanner(
         }
     }
 
-    /**
-     * The name, definition and `@SYSENV:` checks, in order: [agent]'s validated name and whether its cron
-     * schedule is disabled, or `null` at the first failure, which reported itself into [errors].
-     */
-    private fun checkAgent(
-        agent: Agent,
-        rel: String,
-        errors: MutableList<String>,
-    ): Pair<String, Boolean>? {
-        val validatedName = validator.checkAgentName(agent, rel, errors) ?: return null
-        val cronDisabled = validator.checkDefinition(agent, rel, errors) ?: return null
-        val refusal = sysEnvAllowlist.refusal(agent) ?: return validatedName to cronDisabled
-        val msg = "Agent '${agent.name}' in $rel $refusal; the agent is skipped."
-        logger.error(msg)
-        errors.add(msg)
-        return null
-    }
-
     /** [cron] with its `enabled` reference resolved; `null` when the agent declares no schedule. */
     private fun resolvedCron(cron: CronConfig?): CronConfig? =
         cron?.let { it.copy(enabled = CronEnabled.resolve(it.enabled, sysEnvResolver)) }
@@ -170,14 +150,18 @@ internal class AgentScanner(
             return null
         }
         val raw = agentPath.readText()
-        val agent =
-            if (agentPath.extension == "json") {
-                json.decodeFromString<Agent>(raw)
-            } else {
-                Yaml.default.decodeFromString(Agent.serializer(), raw)
-            }
+        return AgentDefinitions.decode(raw, isYaml = agentPath.extension != "json")
+    }
 
-        return agent
+    /**
+     * Logs what the shared check reported into [errors] from [from] on: the check logs no refusal itself;
+     * its warn-only notes, the unknown-runner alias warns included, still log.
+     */
+    private fun logReported(
+        errors: List<String>,
+        from: Int,
+    ) {
+        for (i in from until errors.size) logger.error(errors[i])
     }
 
     /** Claims [validatedName] for [rel], failing every directory that declares the same name; `false` = skip. */

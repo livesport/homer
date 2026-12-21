@@ -105,7 +105,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertTrue(agentsService.agents.isEmpty(), "Should skip invalid agent")
-        verify { logger.error(match<String> { it.contains("Invalid agent name") }, any(), any()) }
+        verify { logger.error(match<String> { it.contains("Invalid agent name") }) }
     }
 
     @Test
@@ -118,7 +118,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertTrue(agentsService.agents.isEmpty(), "Should skip agent with no commands")
-        verify { logger.error(match<String> { it.contains("has no commands") }, any(), any()) }
+        verify { logger.error(match<String> { it.contains("has no commands") }) }
     }
 
     @Test
@@ -138,7 +138,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertNull(agentsService.agents["lg-no-dispatch"], "langgraph agent without dispatch.enabled must be skipped")
-        verify { logger.error(match<String> { it.contains("dispatch.enabled is not true") }, any(), any()) }
+        verify { logger.error(match<String> { it.contains("dispatch.enabled is not true") }) }
     }
 
     @Test
@@ -183,7 +183,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertNull(agentsService.agents["bad-schema"], "agent with a malformed inputSchema must be skipped")
-        verify { logger.error(match<String> { it.contains("malformed inputSchema") }, any(), any(), any()) }
+        verify { logger.error(match<String> { it.contains("malformed inputSchema") }) }
     }
 
     @Test
@@ -233,7 +233,9 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertNull(agentsService.agents["bad-decl"], "agent with an invalid input declaration must be skipped")
-        verify { logger.error(match<String> { it.contains("invalid input declaration") }, any(), any()) }
+        verify {
+            logger.error(match<String> { it.contains("bad-decl") && it.contains("input 'count'") && it.contains("lowercase type") })
+        }
     }
 
     @Test
@@ -371,7 +373,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertNull(agentsService.agents["tag-overlap"], "runtime key overlapping fromInputs must skip the agent")
-        verify { logger.error(match<String> { it.contains("must be disjoint") }, "tag-overlap", "mr") }
+        verify { logger.error(match<String> { it.contains("must be disjoint") && it.contains("tag-overlap") && it.contains("mr") }) }
     }
 
     @Test
@@ -393,7 +395,7 @@ class AgentsServiceTest {
         agentsService = AgentsService(testAgentsPath, logger)
 
         assertNull(agentsService.agents["tag-badkey"], "a runtime key off the charset must skip the agent")
-        verify { logger.error(match<String> { it.contains("is not") }, "tag-badkey", "bad key") }
+        verify { logger.error(match<String> { it.contains("is not") && it.contains("tag-badkey") && it.contains("bad key") }) }
     }
 
     @Test
@@ -474,7 +476,7 @@ class AgentsServiceTest {
             agentsService.agents.isEmpty(),
             "Agent with space in name should not load now that spaces are banned",
         )
-        verify { logger.error(match<String> { it.contains("Invalid agent name") }, any(), any()) }
+        verify { logger.error(match<String> { it.contains("Invalid agent name") }) }
     }
 
     // ========== YAML Support Tests ==========
@@ -984,9 +986,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved") },
-                "reserved_header_agent",
-                "Authorization",
+                match<String> { it.contains("reserved") && it.contains("reserved_header_agent") && it.contains("Authorization") },
             )
         }
     }
@@ -1015,9 +1015,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved") },
-                "xhomer_header_agent",
-                "X-Homer-Trace",
+                match<String> { it.contains("reserved") && it.contains("xhomer_header_agent") && it.contains("X-Homer-Trace") },
             )
         }
     }
@@ -1220,9 +1218,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved") },
-                "legacy_reserved_header_agent",
-                "Authorization",
+                match<String> { it.contains("reserved") && it.contains("legacy_reserved_header_agent") && it.contains("Authorization") },
             )
         }
     }
@@ -1280,10 +1276,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved envName") },
-                "hmr_envname_agent",
-                "agent",
-                "HMR_AGENT_NAME",
+                match<String> { it.contains("reserved envName") && it.contains("hmr_envname_agent") && it.contains("HMR_AGENT_NAME") },
             )
         }
     }
@@ -1312,10 +1305,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved envName") },
-                "path_envname_agent",
-                "binpath",
-                "PATH",
+                match<String> { it.contains("reserved envName") && it.contains("path_envname_agent") && it.contains("PATH") },
             )
         }
     }
@@ -1368,10 +1358,7 @@ class AgentsServiceTest {
         )
         verify {
             logger.error(
-                match<String> { it.contains("reserved envName") },
-                "bashenv_agent",
-                "startup",
-                "BASH_ENV",
+                match<String> { it.contains("reserved envName") && it.contains("bashenv_agent") && it.contains("BASH_ENV") },
             )
         }
     }
@@ -2175,7 +2162,7 @@ class AgentsServiceTest {
         assertNull(agentsService.agents["tt-unknown"])
         // The deprecated traceTags alias unions into effectiveFromInputTags, so the unified
         // load error reports the offending entry as a tags.fromInputs problem. See ADR-0060.
-        verify { logger.error(match<String> { it.contains("tags.fromInputs") }, any(), any(), any()) }
+        verify { logger.error(match<String> { it.contains("tags.fromInputs") }) }
     }
 
     @Test

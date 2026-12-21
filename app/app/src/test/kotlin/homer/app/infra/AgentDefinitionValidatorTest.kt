@@ -53,6 +53,49 @@ class AgentDefinitionValidatorTest {
         assertNull(validator.checkDefinition(agent.copy(runner = "nowhere"), "dir", errors))
         assertNull(validator.checkDefinition(agent.copy(cron = CronConfig("not a cron")), "dir", errors))
         assertEquals(3, errors.size)
+        // The reported refusal stays alias-free; the configured aliases reach the operator's log line.
+        verify {
+            logger.warn(
+                match<String> { "references unknown runner '{}'" in it && "(known: {})" in it },
+                eq("a"),
+                eq("dir"),
+                eq("nowhere"),
+                eq(listOf("local")),
+            )
+        }
+    }
+
+    @Test
+    fun `the unknown-runner warns log the alias stripped of control characters and capped`() {
+        assertNull(validator.checkDefinition(AgentFixtures.simpleAgent(name = "a").copy(runner = "ghost\nFAKE"), "dir", errors))
+        assertTrue(errors.single().contains("unknown runner"), errors.single())
+        verify {
+            logger.warn(
+                match<String> { "references unknown runner '{}'" in it },
+                eq("a"),
+                eq("dir"),
+                match<String> { alias -> alias.none { it.isISOControl() } && alias.length <= 64 },
+                eq(listOf("local")),
+            )
+        }
+    }
+
+    @Test
+    fun `the runnerCmd unknown-runner warn logs the alias stripped of control characters and capped`() {
+        val agent = stoppableAgent(onStop = listOf(runnerCmdStep(runner = "ghost\nFAKE")))
+
+        assertNull(validator.checkDefinition(agent, "dir", errors))
+
+        assertTrue(errors.single().contains("unknown runner"), errors.single())
+        verify {
+            logger.warn(
+                match<String> { "unknown runner '{}' in a runnerCmd" in it },
+                eq("a"),
+                eq("dir"),
+                match<String> { alias -> alias.none { it.isISOControl() } && alias.length <= 64 },
+                eq(listOf("local")),
+            )
+        }
     }
 
     @Test
@@ -238,6 +281,15 @@ class AgentDefinitionValidatorTest {
 
         assertNull(validator.checkDefinition(asStopStep, "dir", errors))
         assertTrue(errors.single().contains("references unknown runner 'ghost' in a runnerCmd"), errors.single())
+        verify {
+            logger.warn(
+                match<String> { "unknown runner '{}' in a runnerCmd" in it && "(known: {})" in it },
+                eq("a"),
+                eq("dir"),
+                eq("ghost"),
+                eq(listOf("local")),
+            )
+        }
 
         val commandErrors = mutableListOf<String>()
         assertNull(validator.checkDefinition(asCommand, "dir", commandErrors))

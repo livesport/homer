@@ -13,6 +13,7 @@ import homer.e2e.support.SseCollector
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.runBlocking
@@ -300,14 +301,36 @@ class AgentCatalogTest : E2eTestBase() {
     ) = "name: $name\nenv:\n  HOST_VALUE: \"@SYSENV:$variable\"\ncommands:\n  - !<script>\n    content: printenv HOST_VALUE\n"
 
     @Test
-    fun `reload refuses an agent whose onStop holds a runnerCmd the load rules reject`() =
+    fun `a definition write the load rules refuse is a 422 naming no configured alias and leaves the catalog unchanged`() =
+        runBlocking {
+            val name = HomerApi.uniqueAgentName("writedeny")
+            assertEquals(HttpStatusCode.Created, HomerApi.createAgent(name).status)
+
+            val refused = HomerApi.putFile(name, "agent.yaml", "name: $name\nrunner: ghost\ncommands:\n  - !<cmd>\n    cmd: [echo, hi]\n")
+
+            assertEquals(HttpStatusCode.UnprocessableEntity, refused.status)
+            val errors = refusedErrors(refused)
+            assertTrue(errors.any { "unknown runner 'ghost'" in it }, "the refusal must name the alias: $errors")
+            assertFalse(
+                errors.any { "local" in it || "e2e-ext" in it },
+                "the refusal must not list the configured runner aliases: $errors",
+            )
+            val file: FileContent = HomerApi.decode(E2e.client.get("/api/v1/agents/$name/files/agent.yaml"))
+            assertFalse("ghost" in file.content, "a refused write must leave the file untouched: ${file.content}")
+            assertTrue(HomerApi.agents().agents.any { it.name == name }, "a refused write must leave the catalog unchanged")
+            val reload: ReloadResult = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
+            assertFalse(reload.errors.any { name in it }, "a refused write must give the reload nothing to report: ${reload.errors}")
+        }
+
+    @Test
+    fun `the files API refuses an onStop runnerCmd the load rules reject`() =
         runBlocking {
             val name = HomerApi.uniqueAgentName("stopdeny")
             assertEquals(HttpStatusCode.Created, HomerApi.createAgent(name).status)
             try {
                 // A local onStop runnerCmd loads: the stop phase gets no extra rejection.
                 assertEquals(HttpStatusCode.OK, HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "local")).status)
-                var reload: ReloadResult = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
+                val reload: ReloadResult = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
                 // The catalog always holds load-error-sysenv, so the reload is never error-free:
                 // the local onStop runnerCmd must simply add no error of its own.
                 assertFalse(
@@ -316,38 +339,49 @@ class AgentCatalogTest : E2eTestBase() {
                 )
                 assertTrue(HomerApi.agents().agents.any { it.name == name })
 
-                // An absolute syncToRemote path on an onStop runnerCmd is denied at load, naming the path.
-                assertEquals(
-                    HttpStatusCode.OK,
-                    HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "local", syncToRemote = "/etc/passwd")).status,
-                )
-                reload = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
+                // An absolute syncToRemote path on an onStop runnerCmd is refused with 422, naming the path.
+                val badPath =
+                    HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "local", syncToRemote = "/etc/passwd"))
+                assertEquals(HttpStatusCode.UnprocessableEntity, badPath.status)
                 assertTrue(
-                    reload.errors.any { name in it && "invalid runnerCmd sync path '/etc/passwd'" in it },
-                    "the denial must name the agent and the sync path: ${reload.errors}",
+                    refusedErrors(badPath).any { "invalid runnerCmd sync path '/etc/passwd'" in it },
+                    "the refusal must name the sync path: ${refusedErrors(badPath)}",
                 )
+                assertUntouched(name)
 
-                // An unknown runner alias on an onStop runnerCmd is denied at load, naming the alias.
-                assertEquals(HttpStatusCode.OK, HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "ghost")).status)
-                reload = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
+                // An unknown runner alias on an onStop runnerCmd is refused with 422, naming the alias.
+                val unknownRunner = HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "ghost"))
+                assertEquals(HttpStatusCode.UnprocessableEntity, unknownRunner.status)
                 assertTrue(
-                    reload.errors.any { name in it && "references unknown runner 'ghost' in a runnerCmd" in it },
-                    "the denial must name the unknown alias: ${reload.errors}",
+                    refusedErrors(unknownRunner).any { "references unknown runner 'ghost' in a runnerCmd" in it },
+                    "the refusal must name the unknown alias: ${refusedErrors(unknownRunner)}",
                 )
+                assertUntouched(name)
 
                 // The local-only rule keys on the agent's own runner filter, not the step's runner:.
-                assertEquals(HttpStatusCode.OK, HomerApi.putFile(name, "agent.yaml", offLocalStopRunnerCmdDef(name)).status)
-                reload = HomerApi.decode(E2e.client.post("/api/v1/agents/reload"))
+                val offLocal = HomerApi.putFile(name, "agent.yaml", offLocalStopRunnerCmdDef(name))
+                assertEquals(HttpStatusCode.UnprocessableEntity, offLocal.status)
                 assertTrue(
-                    reload.errors.any { name in it && "contains a runnerCmd command but uses runner 'e2e-ext'" in it },
-                    "the denial must name the agent's runner: ${reload.errors}",
+                    refusedErrors(offLocal).any { "contains a runnerCmd command but uses runner 'e2e-ext'" in it },
+                    "the refusal must name the agent's runner: ${refusedErrors(offLocal)}",
                 )
+                assertUntouched(name)
             } finally {
                 // A directory that failed to load stays in the catalog as the stale agent, so its
                 // definition stays writable: repair it, or every later reload reports the scan error.
                 HomerApi.putFile(name, "agent.yaml", stopRunnerCmdDef(name, "local"))
             }
         }
+
+    /** The errors of a 422 answer. */
+    private suspend fun refusedErrors(response: io.ktor.client.statement.HttpResponse) =
+        E2e.json.decodeFromString<SchemaErrorBody>(response.bodyAsText()).errors
+
+    /** A refused write left the last good definition on disk: read it back. */
+    private suspend fun assertUntouched(name: String) {
+        val file: FileContent = HomerApi.decode(E2e.client.get("/api/v1/agents/$name/files/agent.yaml"))
+        assertEquals(stopRunnerCmdDef(name, "local"), file.content, "a refused write must leave the file untouched")
+    }
 
     private fun stopRunnerCmdDef(
         name: String,
